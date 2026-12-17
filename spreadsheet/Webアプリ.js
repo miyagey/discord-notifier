@@ -65,8 +65,8 @@ function doPost(e) {
     responseBody = ImportService.buildResponse({
       success: false,
       dryRun: false,
-      result: 'validation_error',
-      warnings: [`サーバー内部エラーが発生しました: ${error.message}`]
+      result: 'internal_error',
+      warnings: ['サーバー内部エラーが発生しました。']
     });
   }
 

@@ -102,11 +102,13 @@
  * @typedef {Object} UpsertEventApplicationsResponse
  * @property {boolean} success - 処理成否
  * @property {boolean} dryRun - dryRun フラグ
- * @property {'application_added' | 'candidate_detected' | 'event_created' | 'duplicate' | 'ambiguous' | 'skipped' | 'validation_error' | 'unauthorized'} result - 判定・処理結果コード
+ * @property {'application_added' | 'candidate_detected' | 'event_created' | 'partial_success' | 'duplicate' | 'ambiguous' | 'skipped' | 'validation_error' | 'unauthorized' | 'lock_timeout' | 'internal_error'} result - 判定・処理結果コード
  * @property {string|null} eventId - 一致または作成されたイベントID (EV-xxx)
- * @property {boolean} createdEvent - イベントを新規作成したかどうか
+ * @property {boolean} createdEvent - イベントを実際に新規作成したかどうか（dryRun時は常に false）
+ * @property {boolean} wouldCreateEvent - dryRun: true 時に新規イベントを作成する予定かどうか
+ * @property {string[]} candidateEventIds - ambiguous 時に一致候補となったイベントID一覧
  * @property {string[]} addedApplicationIds - 新規追加された申込ID一覧 (AP-xxx)
- * @property {Array<Object>} skippedApplications - 重複等でスキップされた申込情報一覧
+ * @property {Array<Object>} skippedApplications - 重複・更新候補・登録失敗でスキップされた申込情報一覧
  * @property {string[]} warnings - 警告・エラーメッセージ一覧
  */
 

@@ -7,6 +7,16 @@ const IMPORT_ALLOWED_POLICIES = ['require_approval', 'create', 'skip'];
 const IMPORT_LOCK_TIMEOUT_MS = 30000;
 const EVENT_NEAR_DATE_DIFF_DAYS = 3;
 
+const IMPORT_MAX_APPLICATIONS = 50;
+const IMPORT_LIMITS = {
+  BRAND: 100,
+  EVENT_NAME: 200,
+  LOCATION: 100,
+  SUMMARY: 2000,
+  APPLY_NAME: 200,
+  METHOD: 1000
+};
+
 const ImportService = {
 
   // ==================================================
@@ -63,7 +73,7 @@ const ImportService = {
       return this.buildResponse({
         success: false,
         dryRun: false,
-        result: 'validation_error',
+        result: 'lock_timeout',
         warnings: ['排他ロックの取得がタイムアウトしました。時間をおいて再試行してください。']
       });
     }
@@ -93,12 +103,16 @@ const ImportService = {
     const matchResult = this.matchExistingEvent(req.event, existingEvents);
 
     if (matchResult.status === 'ambiguous') {
-      const candidateIds = matchResult.candidates.map(ev => ev.id).filter(Boolean).join(', ');
+      const candidateEventIds = matchResult.candidates.map(ev => ev.id).filter(Boolean);
       return this.buildResponse({
         success: false,
         dryRun: req.dryRun,
         result: 'ambiguous',
-        warnings: [`既存イベントの候補が複数または曖昧なため自動判定できませんでした (${candidateIds})。`]
+        candidateEventIds: candidateEventIds,
+        warnings: [
+          matchResult.reason ||
+          `既存イベントの候補が複数または曖昧なため自動判定できませんでした (${candidateEventIds.join(', ')})。`
+        ]
       });
     }
 
@@ -122,7 +136,7 @@ const ImportService = {
 
     const { toAdd, skippedApplications, warnings } = this.classifyApplications(
       req.applications,
-      matchedEvent,
+      matchedEvent.id,
       eventApps
     );
 
@@ -151,20 +165,31 @@ const ImportService = {
       });
     }
 
-    const addedApplicationIds = this.registerApplications(
+    const { addedIds, failedCount } = this.registerApplications(
       toAdd,
       matchedEvent,
       req.options.notify,
+      skippedApplications,
       warnings
     );
 
+    let result = 'application_added';
+    let success = true;
+    if (failedCount > 0 && addedIds.length > 0) {
+      result = 'partial_success';
+      success = true;
+    } else if (failedCount > 0 && addedIds.length === 0) {
+      result = 'internal_error';
+      success = false;
+    }
+
     return this.buildResponse({
-      success: addedApplicationIds.length > 0,
+      success: success,
       dryRun: false,
-      result: 'application_added',
+      result: result,
       eventId: matchedEvent.id,
       createdEvent: false,
-      addedApplicationIds: addedApplicationIds,
+      addedApplicationIds: addedIds,
       skippedApplications: skippedApplications,
       warnings: warnings
     });
@@ -184,7 +209,8 @@ const ImportService = {
         dryRun: req.dryRun,
         result: 'candidate_detected',
         eventId: null,
-        createdEvent: false
+        createdEvent: false,
+        wouldCreateEvent: false
       });
     }
 
@@ -194,7 +220,8 @@ const ImportService = {
         dryRun: req.dryRun,
         result: 'skipped',
         eventId: null,
-        createdEvent: false
+        createdEvent: false,
+        wouldCreateEvent: false
       });
     }
 
@@ -204,7 +231,8 @@ const ImportService = {
         dryRun: true,
         result: 'event_created',
         eventId: null,
-        createdEvent: true
+        createdEvent: false,
+        wouldCreateEvent: true
       });
     }
 
@@ -217,53 +245,58 @@ const ImportService = {
 
   /**
    * 新規イベントと申込一式を登録する
+   * 二重化防止のため、シート書き込みを先に行い、成功後にカレンダー・Discord連携を行う。
    * @param {UpsertEventApplicationsRequest} req
    * @returns {UpsertEventApplicationsResponse}
    */
   registerNewEventAndApplications(req) {
     const warnings = [];
-    const eventDto = {
-      brand: req.event.brand,
-      eventName: req.event.name,
+    const sanitizedEventDto = {
+      brand: sanitizeSheetCellValue(req.event.brand),
+      eventName: sanitizeSheetCellValue(req.event.name),
       startDate: req.event.startDate,
       endDate: req.event.endDate,
-      location: req.event.location,
-      description: req.event.summary
+      location: sanitizeSheetCellValue(req.event.location),
+      description: sanitizeSheetCellValue(req.event.summary)
     };
 
-    // 1. Google カレンダー同期 & カレンダー通知
-    let calId = '';
-    try {
-      calId = CalendarService.createAllDayEvent(eventDto) || '';
-      if (calId && req.options.notify) {
-        DiscordService.notifyNewCalendarEvent([eventDto]);
-      }
-    } catch (calErr) {
-      logError('ImportService.registerNewEvent.calendarSync', calErr);
-      warnings.push(`カレンダー同期または通知に失敗しました: ${calErr.message}`);
-    }
-
-    // 2. イベントマスターシートへ挿入
+    // 1. イベントマスターシートへ先に挿入（失敗時に外部予定・チャンネルを残さない）
     let eventId = null;
     try {
-      eventId = SheetService.insertEvent(eventDto, calId);
+      eventId = SheetService.insertEvent(sanitizedEventDto, '');
     } catch (sheetErr) {
       logError('ImportService.registerNewEvent.insertEvent', sheetErr);
-      const partialMsg = calId
-        ? `カレンダー予定 (${calId}) 作成後にシートへのイベント書き込みが失敗しました: ${sheetErr.message}`
-        : `シートへのイベント書き込みが失敗しました: ${sheetErr.message}`;
-      warnings.push(partialMsg);
+      warnings.push(`シートへのイベント書き込みが失敗しました: ${sheetErr.message}`);
       return this.buildResponse({
         success: false,
         dryRun: false,
-        result: 'validation_error',
+        result: 'internal_error',
         eventId: null,
         createdEvent: false,
         warnings: warnings
       });
     }
 
-    const createdEventDto = { ...eventDto, id: eventId };
+    const createdEventDto = { ...sanitizedEventDto, id: eventId };
+
+    // 2. Google カレンダー同期 & ID書き戻し & カレンダー通知
+    try {
+      const calId = CalendarService.createAllDayEvent(createdEventDto);
+      if (!calId) {
+        warnings.push(`Google カレンダーへの予定登録がスキップまたは失敗しました (${eventId})。`);
+      } else {
+        const updatedCal = SheetService.updateCalendarEventId(eventId, calId);
+        if (!updatedCal) {
+          warnings.push(`Google カレンダー予定 (${calId}) のシート書き戻しに失敗しました (${eventId})。`);
+        }
+        if (req.options.notify) {
+          DiscordService.notifyNewCalendarEvent([createdEventDto]);
+        }
+      }
+    } catch (calErr) {
+      logError('ImportService.registerNewEvent.calendarSync', calErr);
+      warnings.push(`カレンダー同期または通知に失敗しました (${eventId}): ${calErr.message}`);
+    }
 
     // 3. Discord テキストチャンネル自動作成 & ID 書き戻し
     if (req.options.createDiscordChannel) {
@@ -275,9 +308,17 @@ const ImportService = {
         warnings.push(`Discord チャンネル作成に失敗しました (${eventId}): ${chErr.message}`);
       }
 
-      if (discordChannelId) {
+      if (req.options.createDiscordChannel && discordChannelId === null) {
+        // createEventChannel が例外を投げずに null を返した場合のみ警告（例外時は上で記録済み）
+        if (!warnings.some(w => w.includes('Discord チャンネル作成に失敗しました'))) {
+          warnings.push(`Discord チャンネルの作成がスキップまたは失敗しました (${eventId})。`);
+        }
+      } else if (discordChannelId) {
         try {
-          SheetService.updateDiscordChannelId(eventId, discordChannelId);
+          const updatedCh = SheetService.updateDiscordChannelId(eventId, discordChannelId);
+          if (!updatedCh) {
+            warnings.push(`Discord チャンネル (${discordChannelId}) のシート書き戻しに失敗しました (${eventId})。`);
+          }
         } catch (writeBackErr) {
           logError('ImportService.registerNewEvent.updateDiscordChannelId', writeBackErr);
           warnings.push(`Discord チャンネル (${discordChannelId}) 作成後にシート書き戻しが失敗しました (${eventId}): ${writeBackErr.message}`);
@@ -285,22 +326,33 @@ const ImportService = {
       }
     }
 
-    // 4. 申込登録
-    const addedApplicationIds = this.registerApplications(
-      req.applications,
+    // 4. 申込のリクエスト内重複分類と登録
+    const classified = this.classifyApplications(req.applications, eventId, []);
+    classified.warnings.forEach(w => warnings.push(w));
+
+    const { addedIds, failedCount } = this.registerApplications(
+      classified.toAdd,
       createdEventDto,
       req.options.notify,
+      classified.skippedApplications,
       warnings
     );
 
+    let result = 'event_created';
+    let success = true;
+    if (failedCount > 0) {
+      result = 'partial_success';
+      success = addedIds.length > 0;
+    }
+
     return this.buildResponse({
-      success: true,
+      success: success,
       dryRun: false,
-      result: 'event_created',
+      result: result,
       eventId: eventId,
       createdEvent: true,
-      addedApplicationIds: addedApplicationIds,
-      skippedApplications: [],
+      addedApplicationIds: addedIds,
+      skippedApplications: classified.skippedApplications,
       warnings: warnings
     });
   },
@@ -310,11 +362,13 @@ const ImportService = {
    * @param {ImportApplicationInput[]} applications
    * @param {EventDto} parentEvent
    * @param {boolean} shouldNotify
+   * @param {Array<Object>} skippedApplications
    * @param {string[]} warnings
-   * @returns {string[]} 発行された申込ID配列
+   * @returns {{ addedIds: string[], failedCount: number }}
    */
-  registerApplications(applications, parentEvent, shouldNotify, warnings) {
+  registerApplications(applications, parentEvent, shouldNotify, skippedApplications, warnings) {
     const addedIds = [];
+    let failedCount = 0;
 
     for (let i = 0; i < applications.length; i++) {
       const app = applications[i];
@@ -322,12 +376,12 @@ const ImportService = {
         eventId: parentEvent.id,
         brand: parentEvent.brand || '',
         eventName: parentEvent.eventName || '',
-        applyName: app.applyName,
+        applyName: sanitizeSheetCellValue(app.applyName),
         startDatetime: app.startDatetime || '',
         endDatetime: app.endDatetime || '',
         resultDatetime: app.resultDatetime || '',
         payEndDatetime: app.payEndDatetime || '',
-        method: app.method || ''
+        method: sanitizeSheetCellValue(app.method || '')
       };
 
       let applyId = '';
@@ -335,8 +389,14 @@ const ImportService = {
         applyId = SheetService.insertApplication(appDto);
         addedIds.push(applyId);
       } catch (insertErr) {
+        failedCount++;
         logError('ImportService.registerApplications.insertApplication', insertErr);
         warnings.push(`申込「${app.applyName}」の登録に失敗しました: ${insertErr.message}`);
+        skippedApplications.push({
+          applyName: app.applyName,
+          reason: 'insert_failed',
+          existingId: null
+        });
         continue;
       }
 
@@ -350,7 +410,7 @@ const ImportService = {
       }
     }
 
-    return addedIds;
+    return { addedIds, failedCount };
   },
 
   // ==================================================
@@ -361,36 +421,62 @@ const ImportService = {
    * 既存イベントとの一致判定を行う
    * @param {ImportEventInput} inputEvent
    * @param {EventDto[]} existingEvents
-   * @returns {{ status: 'matched'|'ambiguous'|'none', event?: EventDto, candidates?: EventDto[] }}
+   * @returns {{ status: 'matched'|'ambiguous'|'none', event?: EventDto, candidates?: EventDto[], reason?: string }}
    */
   matchExistingEvent(inputEvent, existingEvents) {
     const normInputName = normalizeEventMatchText(inputEvent.name);
     const normInputLocation = normalizeEventMatchText(inputEvent.location);
 
     // 第一候補: 正規化イベント名 + 開始日の一致
-    const exactMatches = existingEvents.filter(ev =>
+    const sameNameAndDate = existingEvents.filter(ev =>
       normalizeEventMatchText(ev.eventName) === normInputName &&
       ev.startDate === inputEvent.startDate
     );
 
-    if (exactMatches.length === 1) {
-      return { status: 'matched', event: exactMatches[0] };
-    }
-    if (exactMatches.length > 1) {
-      return { status: 'ambiguous', candidates: exactMatches };
-    }
+    if (sameNameAndDate.length > 0) {
+      // 会場が両方設定されていて明確に異なるものは別公演候補として曖昧扱い
+      const locationConflicts = [];
+      const compatibleMatches = [];
 
-    // 第二候補: 正規化イベント名 + 会場一致 + 開催日が近い場合（日付違いの無条件同一視を避け ambiguous 扱い）
-    if (normInputLocation) {
-      const nearMatches = existingEvents.filter(ev => {
-        if (normalizeEventMatchText(ev.eventName) !== normInputName) return false;
-        if (normalizeEventMatchText(ev.location) !== normInputLocation) return false;
-        return this.isNearOrOverlappingDate(ev.startDate, ev.endDate, inputEvent.startDate, inputEvent.endDate);
+      sameNameAndDate.forEach(ev => {
+        const normEvLocation = normalizeEventMatchText(ev.location);
+        if (normInputLocation && normEvLocation && normInputLocation !== normEvLocation) {
+          locationConflicts.push(ev);
+        } else {
+          compatibleMatches.push(ev);
+        }
       });
 
-      if (nearMatches.length > 0) {
-        return { status: 'ambiguous', candidates: nearMatches };
+      if (compatibleMatches.length === 1 && locationConflicts.length === 0) {
+        return { status: 'matched', event: compatibleMatches[0] };
       }
+
+      const allCandidates = compatibleMatches.concat(locationConflicts);
+      return {
+        status: 'ambiguous',
+        candidates: allCandidates,
+        reason: locationConflicts.length > 0
+          ? `同名・同日ですが会場が異なる既存イベントが見つかりました (${allCandidates.map(e => e.id).join(', ')})。`
+          : undefined
+      };
+    }
+
+    // 第二候補: 正規化イベント名が一致し、開催日が近接（±3日以内または重複）する場合（会場空欄含む）
+    const nearMatches = existingEvents.filter(ev => {
+      if (normalizeEventMatchText(ev.eventName) !== normInputName) return false;
+      const normEvLocation = normalizeEventMatchText(ev.location);
+      if (normInputLocation && normEvLocation && normInputLocation !== normEvLocation) {
+        return false;
+      }
+      return this.isNearOrOverlappingDate(ev.startDate, ev.endDate, inputEvent.startDate, inputEvent.endDate);
+    });
+
+    if (nearMatches.length > 0) {
+      return {
+        status: 'ambiguous',
+        candidates: nearMatches,
+        reason: `同名で開催日が近い既存イベントが見つかりました (${nearMatches.map(e => e.id).join(', ')})。`
+      };
     }
 
     return { status: 'none' };
@@ -399,11 +485,11 @@ const ImportService = {
   /**
    * 申込一覧を「新規追加」「重複スキップ」「更新候補」に分類する
    * @param {ImportApplicationInput[]} inputApps
-   * @param {EventDto} matchedEvent
+   * @param {string} eventId
    * @param {ApplicationDto[]} existingApps
    * @returns {{ toAdd: ImportApplicationInput[], skippedApplications: Array<Object>, warnings: string[] }}
    */
-  classifyApplications(inputApps, matchedEvent, existingApps) {
+  classifyApplications(inputApps, eventId, existingApps) {
     const toAdd = [];
     const skippedApplications = [];
     const warnings = [];
@@ -416,10 +502,12 @@ const ImportService = {
 
       // リクエスト内の重複も防止
       const reqKey = [
-        matchedEvent.id,
+        eventId || '',
         normApplyName,
         app.startDatetime || '',
         app.endDatetime || '',
+        app.resultDatetime || '',
+        app.payEndDatetime || '',
         normMethod
       ].join('|');
 
@@ -436,6 +524,8 @@ const ImportService = {
         normalizeEventMatchText(ex.applyName) === normApplyName &&
         (ex.startDatetime || '') === (app.startDatetime || '') &&
         (ex.endDatetime || '') === (app.endDatetime || '') &&
+        (ex.resultDatetime || '') === (app.resultDatetime || '') &&
+        (ex.payEndDatetime || '') === (app.payEndDatetime || '') &&
         String(ex.method || '').trim() === normMethod
       );
 
@@ -449,7 +539,7 @@ const ImportService = {
         continue;
       }
 
-      // 同一イベント・同一受付名だが日時またはURLが異なる場合（締切延長等の更新候補）
+      // 同一イベント・同一受付名だが日時またはURLが異なる場合（締切延長・当落/入金変更等の更新候補）
       const sameNameMatch = existingApps.find(ex =>
         normalizeEventMatchText(ex.applyName) === normApplyName
       );
@@ -478,12 +568,26 @@ const ImportService = {
   // ==================================================
 
   /**
+   * 期待される秘密トークンを取得する（Script Properties を最優先）
+   * @returns {string}
+   */
+  getExpectedToken() {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties) {
+      const propToken = PropertiesService.getScriptProperties().getProperty('IMPORT_API_TOKEN');
+      if (typeof propToken === 'string' && propToken.length > 0) {
+        return propToken;
+      }
+    }
+    return (typeof IMPORT_API_TOKEN === 'string') ? IMPORT_API_TOKEN : '';
+  },
+
+  /**
    * Script Properties の IMPORT_API_TOKEN と照合する（未設定時は拒否）
    * @param {string} token
    * @returns {boolean}
    */
   verifyToken(token) {
-    const expected = (typeof IMPORT_API_TOKEN === 'string') ? IMPORT_API_TOKEN : '';
+    const expected = this.getExpectedToken();
     if (!expected || typeof token !== 'string' || token.length === 0) {
       return false;
     }
@@ -506,84 +610,158 @@ const ImportService = {
       errors.push('dryRun は boolean である必要があります。');
     }
 
-    // event 検証
-    if (!payload.event || typeof payload.event !== 'object' || Array.isArray(payload.event)) {
-      errors.push('event オブジェクトは必須です。');
-    } else {
-      const ev = payload.event;
-      if (typeof ev.name !== 'string' || ev.name.trim() === '') {
-        errors.push('event.name は必須です。');
-      }
-      if (!isValidDateString(ev.startDate)) {
-        errors.push('event.startDate は yyyy-MM-dd 形式の有効な日付である必要があります。');
-      }
-      if (ev.endDate !== undefined && ev.endDate !== null && ev.endDate !== '') {
-        if (!isValidDateString(ev.endDate)) {
-          errors.push('event.endDate は yyyy-MM-dd 形式の有効な日付である必要があります。');
-        } else if (isValidDateString(ev.startDate) && ev.endDate < ev.startDate) {
-          errors.push('event.endDate は event.startDate 以降の日付である必要があります。');
-        }
-      }
-    }
-
-    // applications 検証
-    if (payload.applications !== undefined) {
-      if (!Array.isArray(payload.applications)) {
-        errors.push('applications は配列である必要があります。');
-      } else {
-        payload.applications.forEach((app, idx) => {
-          const prefix = `applications[${idx}]`;
-          if (!app || typeof app !== 'object' || Array.isArray(app)) {
-            errors.push(`${prefix} はオブジェクトである必要があります。`);
-            return;
-          }
-          if (typeof app.applyName !== 'string' || app.applyName.trim() === '') {
-            errors.push(`${prefix}.applyName は必須です。`);
-          }
-          const dtFields = ['startDatetime', 'endDatetime', 'resultDatetime', 'payEndDatetime'];
-          dtFields.forEach(field => {
-            const val = app[field];
-            if (val !== undefined && val !== null && val !== '') {
-              if (!isValidDatetimeString(val)) {
-                errors.push(`${prefix}.${field} は yyyy-MM-dd HH:mm 形式の有効な日時である必要があります。`);
-              }
-            }
-          });
-          if (app.method !== undefined && app.method !== null && app.method !== '') {
-            if (typeof app.method !== 'string') {
-              errors.push(`${prefix}.method は文字列である必要があります。`);
-            } else {
-              const trimmedMethod = app.method.trim();
-              if (/^javascript:/i.test(trimmedMethod)) {
-                errors.push(`${prefix}.method に不正なURLスキームが含まれています。`);
-              } else if (/^https?:\/\//i.test(trimmedMethod) && !isValidHttpUrl(trimmedMethod)) {
-                errors.push(`${prefix}.method の URL 形式が不正です。`);
-              }
-            }
-          }
-        });
-      }
-    }
-
-    // options 検証
-    if (payload.options !== undefined) {
-      if (!payload.options || typeof payload.options !== 'object' || Array.isArray(payload.options)) {
-        errors.push('options はオブジェクトである必要があります。');
-      } else {
-        const opts = payload.options;
-        if (opts.newEventPolicy !== undefined && !IMPORT_ALLOWED_POLICIES.includes(opts.newEventPolicy)) {
-          errors.push(`options.newEventPolicy は ${IMPORT_ALLOWED_POLICIES.join(' / ')} のいずれかである必要があります。`);
-        }
-        if (opts.createDiscordChannel !== undefined && typeof opts.createDiscordChannel !== 'boolean') {
-          errors.push('options.createDiscordChannel は boolean である必要があります。');
-        }
-        if (opts.notify !== undefined && typeof opts.notify !== 'boolean') {
-          errors.push('options.notify は boolean である必要があります。');
-        }
-      }
-    }
+    this.validateEventInput(payload.event, errors);
+    this.validateApplicationsInput(payload.applications, errors);
+    this.validateOptionsInput(payload.options, errors);
 
     return errors;
+  },
+
+  /**
+   * event 入力オブジェクトを検証する
+   * @param {Object} ev
+   * @param {string[]} errors
+   */
+  validateEventInput(ev, errors) {
+    if (!ev || typeof ev !== 'object' || Array.isArray(ev)) {
+      errors.push('event オブジェクトは必須です。');
+      return;
+    }
+
+    const optionalStrings = [
+      { key: 'brand', max: IMPORT_LIMITS.BRAND },
+      { key: 'location', max: IMPORT_LIMITS.LOCATION },
+      { key: 'summary', max: IMPORT_LIMITS.SUMMARY }
+    ];
+    optionalStrings.forEach(({ key, max }) => {
+      const val = ev[key];
+      if (val !== undefined && val !== null) {
+        if (typeof val !== 'string') {
+          errors.push(`event.${key} は文字列である必要があります。`);
+        } else if (val.length > max) {
+          errors.push(`event.${key} は ${max} 文字以内である必要があります。`);
+        }
+      }
+    });
+
+    if (typeof ev.name !== 'string' || ev.name.trim() === '') {
+      errors.push('event.name は必須です。');
+    } else if (ev.name.trim().length > IMPORT_LIMITS.EVENT_NAME) {
+      errors.push(`event.name は ${IMPORT_LIMITS.EVENT_NAME} 文字以内である必要があります。`);
+    } else if (normalizeEventMatchText(ev.name) === '') {
+      errors.push('event.name に記号以外の有効な文字を含める必要があります。');
+    }
+
+    if (!isValidDateString(ev.startDate)) {
+      errors.push('event.startDate は yyyy-MM-dd 形式の有効な日付である必要があります。');
+    }
+
+    if (ev.endDate !== undefined && ev.endDate !== null && ev.endDate !== '') {
+      if (!isValidDateString(ev.endDate)) {
+        errors.push('event.endDate は yyyy-MM-dd 形式の有効な日付である必要があります。');
+      } else if (isValidDateString(ev.startDate) && ev.endDate < ev.startDate) {
+        errors.push('event.endDate は event.startDate 以降の日付である必要があります。');
+      }
+    }
+  },
+
+  /**
+   * applications 入力配列を検証する
+   * @param {Array} apps
+   * @param {string[]} errors
+   */
+  validateApplicationsInput(apps, errors) {
+    if (apps === undefined) return;
+    if (!Array.isArray(apps)) {
+      errors.push('applications は配列である必要があります。');
+      return;
+    }
+    if (apps.length > IMPORT_MAX_APPLICATIONS) {
+      errors.push(`applications は最大 ${IMPORT_MAX_APPLICATIONS} 件までです。`);
+      return;
+    }
+
+    apps.forEach((app, idx) => {
+      const prefix = `applications[${idx}]`;
+      if (!app || typeof app !== 'object' || Array.isArray(app)) {
+        errors.push(`${prefix} はオブジェクトである必要があります。`);
+        return;
+      }
+
+      if (typeof app.applyName !== 'string' || app.applyName.trim() === '') {
+        errors.push(`${prefix}.applyName は必須です。`);
+      } else if (app.applyName.trim().length > IMPORT_LIMITS.APPLY_NAME) {
+        errors.push(`${prefix}.applyName は ${IMPORT_LIMITS.APPLY_NAME} 文字以内である必要があります。`);
+      } else if (normalizeEventMatchText(app.applyName) === '') {
+        errors.push(`${prefix}.applyName に記号以外の有効な文字を含める必要があります。`);
+      }
+
+      const dtFields = ['startDatetime', 'endDatetime', 'resultDatetime', 'payEndDatetime'];
+      dtFields.forEach(field => {
+        const val = app[field];
+        if (val !== undefined && val !== null && val !== '') {
+          if (!isValidDatetimeString(val)) {
+            errors.push(`${prefix}.${field} は yyyy-MM-dd HH:mm 形式の有効な日時である必要があります。`);
+          }
+        }
+      });
+
+      if (isValidDatetimeString(app.startDatetime) && isValidDatetimeString(app.endDatetime)) {
+        if (app.startDatetime > app.endDatetime) {
+          errors.push(`${prefix}.endDatetime は startDatetime 以降である必要があります。`);
+        }
+      }
+      if (isValidDatetimeString(app.endDatetime) && isValidDatetimeString(app.resultDatetime)) {
+        if (app.endDatetime > app.resultDatetime) {
+          errors.push(`${prefix}.resultDatetime は endDatetime 以降である必要があります。`);
+        }
+      }
+      if (isValidDatetimeString(app.resultDatetime) && isValidDatetimeString(app.payEndDatetime)) {
+        if (app.resultDatetime > app.payEndDatetime) {
+          errors.push(`${prefix}.payEndDatetime は resultDatetime 以降である必要があります。`);
+        }
+      }
+      if (isValidDatetimeString(app.endDatetime) && isValidDatetimeString(app.payEndDatetime)) {
+        if (app.endDatetime > app.payEndDatetime) {
+          errors.push(`${prefix}.payEndDatetime は endDatetime 以降である必要があります。`);
+        }
+      }
+
+      if (app.method !== undefined && app.method !== null && app.method !== '') {
+        if (typeof app.method !== 'string') {
+          errors.push(`${prefix}.method は文字列である必要があります。`);
+        } else {
+          const trimmedMethod = app.method.trim();
+          if (trimmedMethod.length > IMPORT_LIMITS.METHOD) {
+            errors.push(`${prefix}.method は ${IMPORT_LIMITS.METHOD} 文字以内である必要があります。`);
+          } else if (trimmedMethod !== '' && !isValidHttpUrl(trimmedMethod)) {
+            errors.push(`${prefix}.method は空欄または有効な http(s) URL である必要があります。`);
+          }
+        }
+      }
+    });
+  },
+
+  /**
+   * options 入力オブジェクトを検証する
+   * @param {Object} opts
+   * @param {string[]} errors
+   */
+  validateOptionsInput(opts, errors) {
+    if (opts === undefined) return;
+    if (!opts || typeof opts !== 'object' || Array.isArray(opts)) {
+      errors.push('options はオブジェクトである必要があります。');
+      return;
+    }
+    if (opts.newEventPolicy !== undefined && !IMPORT_ALLOWED_POLICIES.includes(opts.newEventPolicy)) {
+      errors.push(`options.newEventPolicy は ${IMPORT_ALLOWED_POLICIES.join(' / ')} のいずれかである必要があります。`);
+    }
+    if (opts.createDiscordChannel !== undefined && typeof opts.createDiscordChannel !== 'boolean') {
+      errors.push('options.createDiscordChannel は boolean である必要があります。');
+    }
+    if (opts.notify !== undefined && typeof opts.notify !== 'boolean') {
+      errors.push('options.notify は boolean である必要があります。');
+    }
   },
 
   /**
@@ -655,6 +833,8 @@ const ImportService = {
       result: params.result,
       eventId: params.eventId !== undefined ? params.eventId : null,
       createdEvent: Boolean(params.createdEvent),
+      wouldCreateEvent: Boolean(params.wouldCreateEvent),
+      candidateEventIds: Array.isArray(params.candidateEventIds) ? params.candidateEventIds : [],
       addedApplicationIds: Array.isArray(params.addedApplicationIds) ? params.addedApplicationIds : [],
       skippedApplications: Array.isArray(params.skippedApplications) ? params.skippedApplications : [],
       warnings: Array.isArray(params.warnings) ? params.warnings : []

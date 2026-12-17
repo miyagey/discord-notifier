@@ -328,3 +328,16 @@ function isValidHttpUrl(urlStr) {
   if (typeof urlStr !== 'string') return false;
   return /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(urlStr.trim());
 }
+
+/**
+ * スプレッドシートの数式インジェクション対策として危険な先頭文字をエスケープする
+ * @param {string} value - セルに書き込む文字列
+ * @returns {string} サニタイズされた文字列
+ */
+function sanitizeSheetCellValue(value) {
+  if (typeof value !== 'string') return '';
+  if (/^[\s]*[=+\-@\t\r]/.test(value)) {
+    return `'${value}`;
+  }
+  return value;
+}

@@ -145,21 +145,24 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
 
 外部の監視エージェント（Muse 等）から JSON リクエストでイベント・申込を一括登録する HTTP POST エンドポイントです（ハイブリッド方式）。
 
-- **認証**: リクエストボディの `token` を Script Properties の `IMPORT_API_TOKEN` と照合。未設定時または不一致時は副作用なしで `unauthorized` を返却（トークンはログ・シート・レスポンスに出力しない）。
+- **認証**: リクエストボディの `token` を Script Properties の `IMPORT_API_TOKEN`（最優先）と照合。未設定時または不一致時は副作用なしで `unauthorized` を返却（トークンはログ・シート・レスポンスに出力しない）。
 - **サポートアクション**: `action: "upsertEventApplications"`
-- **入力検証**: `event.name`, `event.startDate` (`yyyy-MM-dd`), `event.endDate` (`yyyy-MM-dd`、空なら `startDate` と同日), `applications[].applyName`, 各種日時 (`yyyy-MM-dd HH:mm`), `method` URL形式を検証。不正時は副作用なしで `validation_error` を返却。
-- **排他制御**: `dryRun: false` の場合、`LockService.getScriptLock()` により登録処理全体を直列化し、`EV-xxx` / `AP-xxx` の採番競合を防止。
+- **入力検証・安全性**:
+  - `event.name`（必須・記号のみ不可・200文字以内）、`event.brand` / `event.location`（文字列・100文字以内）、`event.summary`（文字列・2000文字以内）、`event.startDate` (`yyyy-MM-dd`)、`event.endDate` (`yyyy-MM-dd`、空なら `startDate` と同日、`startDate` 以降)。
+  - `applications`（最大50件）の各項目：`applyName`（必須・記号のみ不可・200文字以内）、各種日時 (`yyyy-MM-dd HH:mm` かつ前後関係整合)、`method`（空欄または有効な `http(s)://` URL、1000文字以内）。
+  - 不正時は副作用なしで `validation_error` を返却。またシートへ書き込む文字列は数式インジェクション対策（先頭 `=`, `+`, `-`, `@` 等への `'` 付与）を実施。
+- **排他制御**: `dryRun: false` の場合、`LockService.getScriptLock()` により登録処理全体を直列化し、`EV-xxx` / `AP-xxx` の採番競合を防止（タイムアウト時は `lock_timeout` を返却）。
 - **重複判定（自然キー）**:
-  - **イベント**: 正規化イベント名（全角/半角・空白・記号揺れ吸収、Day1/Day2 等の数値は維持）+ `startDate` の一致を第一候補とする。複数候補または名前+会場一致で日付が近接する場合は自動登録せず `ambiguous` を返却。
-  - **申込**: `eventId` + 正規化受付名 + `startDatetime` + `endDatetime` + `method` の一致で重複判定。同一受付名で日時/URL のみ異なる場合は更新候補（`update_candidate`）として `warnings` に出力し自動追加をスキップ。
+  - **イベント**: 正規化イベント名（全角/半角・空白・記号揺れ吸収、Day1/Day2 等の数値は維持）+ `startDate` の一致を第一候補とする。同名・同日でも会場が明確に異なる場合、複数候補がある場合、または会場一致・空欄で近接日付（±3日以内または重複）の既存イベントがある場合は自動登録せず `ambiguous` と `candidateEventIds` を返却。
+  - **申込**: `eventId` + 正規化受付名 + `startDatetime` + `endDatetime` + `resultDatetime` + `payEndDatetime` + `method` の一致で重複判定（新規イベント経路のリクエスト内重複も含む）。同一受付名で日時/URL のみ異なる場合は更新候補（`update_candidate`）として `warnings` に出力し自動追加をスキップ。
 - **ハイブリッド登録フロー (`options.newEventPolicy`)**:
-  - **既存イベント一致時**: 未登録の申込のみ自動追加（`application_added`）。すべて重複時は `duplicate`。
+  - **既存イベント一致時**: 未登録の申込のみ自動追加（`application_added`）。すべて重複時は `duplicate`。一部申込の登録失敗時は `partial_success`、全件失敗時は `internal_error`（失敗申込は `skippedApplications` に `insert_failed` として記録）。
   - **新規イベント時**:
     - `require_approval`（デフォルト）: 登録せず `candidate_detected` を返却（承認後に `create` で再送）。
-    - `create`: `CalendarService`（カレンダー登録）、`SheetService`（イベント挿入）、`DiscordService`（チャンネル自動作成・ID書き戻し・通知）、申込登録を一貫実行（`event_created`）。
+    - `create`: 二重化防止のため先に `SheetService` へイベント挿入を実行し（失敗時は外部リソースを作らず `internal_error`）、成功後に `CalendarService`（予定作成・ID書き戻し・通知）、`DiscordService`（チャンネル自動作成・ID書き戻し）、申込登録を一貫実行。外部APIの `null` / `false` 返却時は `warnings` へ記録。申込一部または全件失敗時は `partial_success` を返却。
     - `skip`: 登録せず `skipped` を返却。
-- **`dryRun: true`**: シート・Discord・カレンダーを一切変更せず、判定結果のみを返却。
-- **レスポンス `result` 一覧**: `application_added` / `candidate_detected` / `event_created` / `duplicate` / `ambiguous` / `skipped` / `validation_error` / `unauthorized`
+- **`dryRun: true`**: シート・Discord・カレンダーを一切変更せず、判定結果のみを返却（新規イベント作成予定時は `createdEvent: false`, `wouldCreateEvent: true`）。
+- **レスポンス `result` 一覧**: `application_added` / `candidate_detected` / `event_created` / `partial_success` / `duplicate` / `ambiguous` / `skipped` / `validation_error` / `unauthorized` / `lock_timeout` / `internal_error`
 
 ---
 

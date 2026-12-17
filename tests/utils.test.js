@@ -18,6 +18,7 @@ let normalizeEventMatchText;
 let isValidDateString;
 let isValidDatetimeString;
 let isValidHttpUrl;
+let sanitizeSheetCellValue;
 
 beforeAll(() => {
   const context = {
@@ -76,6 +77,7 @@ beforeAll(() => {
   isValidDateString = context.isValidDateString;
   isValidDatetimeString = context.isValidDatetimeString;
   isValidHttpUrl = context.isValidHttpUrl;
+  sanitizeSheetCellValue = context.sanitizeSheetCellValue;
 });
 
 describe('共通関数.js (ユーティリティ・フォーマッター) の単体テスト', () => {
@@ -329,6 +331,14 @@ describe('共通関数.js (ユーティリティ・フォーマッター) の単
       expect(isValidHttpUrl('http://example.com')).toBe(true);
       expect(isValidHttpUrl('javascript:alert(1)')).toBe(false);
       expect(isValidHttpUrl('https://invalid url')).toBe(false);
+    });
+
+    it('sanitizeSheetCellValue が数式インジェクションの先頭文字をエスケープすること', () => {
+      expect(sanitizeSheetCellValue('=HYPERLINK("http://evil")')).toBe('\'=HYPERLINK("http://evil")');
+      expect(sanitizeSheetCellValue('+1+2')).toBe('\'+1+2');
+      expect(sanitizeSheetCellValue(' -cmd')).toBe('\' -cmd');
+      expect(sanitizeSheetCellValue('@SUM(A1)')).toBe('\'@SUM(A1)');
+      expect(sanitizeSheetCellValue('通常のイベント名')).toBe('通常のイベント名');
     });
   });
 });

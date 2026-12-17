@@ -37,10 +37,25 @@ function createImportContext(options = {}) {
       if (options.failUpdateDiscordChannelId) {
         throw new Error('Sheet updateDiscordChannelId failed');
       }
+      if (options.returnFalseUpdateDiscordChannelId) {
+        return false;
+      }
       const target = eventsStore.find(e => e.id === eventId);
       if (target) target.discordChannelId = channelId;
+      return Boolean(target);
+    }),
+    updateCalendarEventId: vi.fn((eventId, calId) => {
+      if (options.returnFalseUpdateCalendarEventId) {
+        return false;
+      }
+      const target = eventsStore.find(e => e.id === eventId);
+      if (target) target.calendarEventId = calId;
+      return Boolean(target);
     }),
     insertApplication: vi.fn((data) => {
+      if (typeof options.failInsertApplication === 'function' && options.failInsertApplication(data)) {
+        throw new Error('Sheet insertApplication failed');
+      }
       const id = `AP-${String(nextApNum++).padStart(3, '0')}`;
       appsStore.push({
         id,
@@ -63,6 +78,9 @@ function createImportContext(options = {}) {
       if (options.failCalendar) {
         throw new Error('Calendar error');
       }
+      if (options.returnNullCalendar) {
+        return null;
+      }
       return `cal-${data.startDate}`;
     })
   };
@@ -73,6 +91,9 @@ function createImportContext(options = {}) {
       if (options.failDiscordChannel) {
         throw new Error('Discord channel error');
       }
+      if (options.returnNullDiscordChannel) {
+        return null;
+      }
       return `ch-${data.id}`;
     }),
     notifyNewApplication: vi.fn()
@@ -80,8 +101,24 @@ function createImportContext(options = {}) {
 
   const LockService = {
     getScriptLock: vi.fn(() => ({
-      waitLock: vi.fn(() => { lockCalls.waitLock++; }),
+      waitLock: vi.fn(() => {
+        if (options.failWaitLock) {
+          throw new Error('Lock timeout');
+        }
+        lockCalls.waitLock++;
+      }),
       releaseLock: vi.fn(() => { lockCalls.releaseLock++; })
+    }))
+  };
+
+  const PropertiesService = {
+    getScriptProperties: vi.fn(() => ({
+      getProperty: vi.fn((key) => {
+        if (key === 'IMPORT_API_TOKEN' && options.scriptPropertyToken !== undefined) {
+          return options.scriptPropertyToken;
+        }
+        return '';
+      })
     }))
   };
 
@@ -105,6 +142,7 @@ function createImportContext(options = {}) {
 
   const context = {
     IMPORT_API_TOKEN: options.token !== undefined ? options.token : 'secret-token-123',
+    PropertiesService,
     SheetService,
     CalendarService,
     DiscordService,
@@ -522,5 +560,273 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     const parsed = JSON.parse(output.getContent());
     expect(parsed.success).toBe(false);
     expect(parsed.result).toBe('validation_error');
+  });
+
+  it('doPost(e) で postData 欠落時は validation_error、内部例外時は internal_error を返し内部詳細を露出しないこと', () => {
+    const env = createImportContext();
+
+    const emptyRes = JSON.parse(env.doPost({}).getContent());
+    expect(emptyRes.success).toBe(false);
+    expect(emptyRes.result).toBe('validation_error');
+
+    env.ImportService.handleUpsertEventApplications = () => {
+      throw new Error('SENSITIVE_INTERNAL_DETAIL');
+    };
+    const errRes = JSON.parse(env.doPost({
+      postData: { contents: JSON.stringify(createSamplePayload()) }
+    }).getContent());
+    expect(errRes.success).toBe(false);
+    expect(errRes.result).toBe('internal_error');
+    expect(JSON.stringify(errRes)).not.toContain('SENSITIVE_INTERNAL_DETAIL');
+  });
+
+  it('新規イベント経路でもリクエスト内の重複申込を分類し、1件のみ登録・通知すること', () => {
+    const env = createImportContext({ nextEvNum: 40, nextApNum: 80 });
+    const app = {
+      applyName: 'アソビストア一般会員先行',
+      startDatetime: '2026-12-17 12:00',
+      endDatetime: '2027-01-24 23:59',
+      method: 'https://asobiticket2.asobistore.jp/receptions/12345'
+    };
+    const payload = createSamplePayload({
+      applications: [app, { ...app }],
+      options: { newEventPolicy: 'create', createDiscordChannel: true, notify: true }
+    });
+
+    const res = env.ImportService.handleUpsertEventApplications(payload);
+
+    expect(res.success).toBe(true);
+    expect(res.result).toBe('event_created');
+    expect(res.addedApplicationIds).toEqual(['AP-080']);
+    expect(res.skippedApplications).toEqual([
+      { applyName: 'アソビストア一般会員先行', reason: 'duplicate_in_request', existingId: null }
+    ]);
+    expect(env.SheetService.insertApplication).toHaveBeenCalledTimes(1);
+    expect(env.DiscordService.notifyNewApplication).toHaveBeenCalledTimes(1);
+  });
+
+  it('新規イベント経路で申込が一部失敗した場合は partial_success (success: true)、全件失敗した場合は partial_success (success: false) を返すこと', () => {
+    const partialEnv = createImportContext({
+      nextEvNum: 41,
+      nextApNum: 81,
+      failInsertApplication: (data) => data.applyName === '失敗する申込'
+    });
+    const partialRes = partialEnv.ImportService.handleUpsertEventApplications(createSamplePayload({
+      applications: [
+        { applyName: '成功する申込', method: 'https://example.com/1' },
+        { applyName: '失敗する申込', method: 'https://example.com/2' }
+      ],
+      options: { newEventPolicy: 'create', createDiscordChannel: false, notify: false }
+    }));
+
+    expect(partialRes.success).toBe(true);
+    expect(partialRes.result).toBe('partial_success');
+    expect(partialRes.createdEvent).toBe(true);
+    expect(partialRes.addedApplicationIds).toEqual(['AP-081']);
+    expect(partialRes.skippedApplications).toContainEqual({
+      applyName: '失敗する申込',
+      reason: 'insert_failed',
+      existingId: null
+    });
+
+    const allFailEnv = createImportContext({
+      nextEvNum: 42,
+      failInsertApplication: () => true
+    });
+    const allFailRes = allFailEnv.ImportService.handleUpsertEventApplications(createSamplePayload({
+      applications: [{ applyName: '失敗する申込', method: 'https://example.com/2' }],
+      options: { newEventPolicy: 'create', createDiscordChannel: false, notify: false }
+    }));
+
+    expect(allFailRes.success).toBe(false);
+    expect(allFailRes.result).toBe('partial_success');
+    expect(allFailRes.createdEvent).toBe(true);
+    expect(allFailRes.addedApplicationIds).toEqual([]);
+  });
+
+  it('既存イベント経路で申込が一部失敗・全件失敗した場合に構造化された結果を返すこと', () => {
+    const existingEv = {
+      id: 'EV-014',
+      brand: 'SideM',
+      eventName: 'THE IDOLM@STER SideM PRODUCER MEETING ～AJewelholIc!!!～',
+      startDate: '2027-03-13',
+      location: '京王アリーナTOKYO'
+    };
+
+    const partialEnv = createImportContext({
+      events: [existingEv],
+      nextApNum: 90,
+      failInsertApplication: (data) => data.applyName === '失敗申込'
+    });
+    const partialRes = partialEnv.ImportService.handleUpsertEventApplications(createSamplePayload({
+      applications: [
+        { applyName: '成功申込', method: 'https://example.com/ok' },
+        { applyName: '失敗申込', method: 'https://example.com/ng' }
+      ]
+    }));
+    expect(partialRes.success).toBe(true);
+    expect(partialRes.result).toBe('partial_success');
+    expect(partialRes.addedApplicationIds).toEqual(['AP-090']);
+    expect(partialRes.skippedApplications).toContainEqual({
+      applyName: '失敗申込',
+      reason: 'insert_failed',
+      existingId: null
+    });
+
+    const allFailEnv = createImportContext({
+      events: [existingEv],
+      failInsertApplication: () => true
+    });
+    const allFailRes = allFailEnv.ImportService.handleUpsertEventApplications(createSamplePayload({
+      applications: [{ applyName: '失敗申込', method: 'https://example.com/ng' }]
+    }));
+    expect(allFailRes.success).toBe(false);
+    expect(allFailRes.result).toBe('internal_error');
+    expect(allFailRes.addedApplicationIds).toEqual([]);
+  });
+
+  it('シート登録失敗時にカレンダー予定・Discordチャンネル・通知が作成されず、internal_error になること', () => {
+    const env = createImportContext({ failInsertEvent: true });
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      options: { newEventPolicy: 'create', createDiscordChannel: true, notify: true }
+    }));
+
+    expect(res.success).toBe(false);
+    expect(res.result).toBe('internal_error');
+    expect(res.createdEvent).toBe(false);
+    expect(env.CalendarService.createAllDayEvent).not.toHaveBeenCalled();
+    expect(env.DiscordService.notifyNewCalendarEvent).not.toHaveBeenCalled();
+    expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
+  });
+
+  it('カレンダー・Discordチャンネル作成が null や false を返す場合に warnings へ記録されること', () => {
+    const env = createImportContext({
+      nextEvNum: 50,
+      nextApNum: 95,
+      returnNullCalendar: true,
+      returnNullDiscordChannel: true
+    });
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      options: { newEventPolicy: 'create', createDiscordChannel: true, notify: true }
+    }));
+
+    expect(res.success).toBe(true);
+    expect(res.result).toBe('event_created');
+    expect(res.warnings.some(w => w.includes('Google カレンダーへの予定登録'))).toBe(true);
+    expect(res.warnings.some(w => w.includes('Discord チャンネルの作成'))).toBe(true);
+
+    const envFalse = createImportContext({
+      nextEvNum: 51,
+      nextApNum: 96,
+      returnFalseUpdateCalendarEventId: true,
+      returnFalseUpdateDiscordChannelId: true
+    });
+    const resFalse = envFalse.ImportService.handleUpsertEventApplications(createSamplePayload({
+      options: { newEventPolicy: 'create', createDiscordChannel: true, notify: true }
+    }));
+    expect(resFalse.warnings.some(w => w.includes('Google カレンダー予定'))).toBe(true);
+    expect(resFalse.warnings.some(w => w.includes('Discord チャンネル'))).toBe(true);
+  });
+
+  it('ロック取得タイムアウト時に lock_timeout を返し、例外発生時もロックを解放すること', () => {
+    const timeoutEnv = createImportContext({ failWaitLock: true });
+    const timeoutRes = timeoutEnv.ImportService.handleUpsertEventApplications(createSamplePayload());
+    expect(timeoutRes.success).toBe(false);
+    expect(timeoutRes.result).toBe('lock_timeout');
+
+    const errEnv = createImportContext();
+    errEnv.SheetService.fetchEvents = () => {
+      throw new Error('Unexpected fetch error');
+    };
+    expect(() => errEnv.ImportService.handleUpsertEventApplications(createSamplePayload())).toThrow('Unexpected fetch error');
+    expect(errEnv.lockCalls.waitLock).toBe(1);
+    expect(errEnv.lockCalls.releaseLock).toBe(1);
+  });
+
+  it('Script Properties のトークンがローカル設定より優先され、dryRun 新規時は wouldCreateEvent: true になること', () => {
+    const env = createImportContext({
+      token: 'local-config-token',
+      scriptPropertyToken: 'script-prop-token'
+    });
+
+    const rejected = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      token: 'local-config-token'
+    }));
+    expect(rejected.result).toBe('unauthorized');
+
+    const accepted = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      token: 'script-prop-token',
+      dryRun: true,
+      options: { newEventPolicy: 'create' }
+    }));
+    expect(accepted.success).toBe(true);
+    expect(accepted.result).toBe('event_created');
+    expect(accepted.createdEvent).toBe(false);
+    expect(accepted.wouldCreateEvent).toBe(true);
+  });
+
+  it('重複判定境界: 会場不一致や近接日付で ambiguous + candidateEventIds を返し、当落/入金変更は update_candidate になること', () => {
+    const envConflictVenue = createImportContext({
+      events: [{
+        id: 'EV-001',
+        eventName: 'THE IDOLM@STER SideM PRODUCER MEETING ～AJewelholIc!!!～',
+        startDate: '2027-03-13',
+        location: '幕張メッセ'
+      }]
+    });
+    const resVenue = envConflictVenue.ImportService.handleUpsertEventApplications(createSamplePayload());
+    expect(resVenue.result).toBe('ambiguous');
+    expect(resVenue.candidateEventIds).toEqual(['EV-001']);
+
+    const envNearNoVenue = createImportContext({
+      events: [{
+        id: 'EV-002',
+        eventName: 'THE IDOLM@STER SideM PRODUCER MEETING ～AJewelholIc!!!～',
+        startDate: '2027-03-14',
+        location: ''
+      }]
+    });
+    const resNear = envNearNoVenue.ImportService.handleUpsertEventApplications(createSamplePayload());
+    expect(resNear.result).toBe('ambiguous');
+    expect(resNear.candidateEventIds).toEqual(['EV-002']);
+
+    const envUpdateCandidate = createImportContext({
+      events: [{
+        id: 'EV-014',
+        eventName: 'THE IDOLM@STER SideM PRODUCER MEETING ～AJewelholIc!!!～',
+        startDate: '2027-03-13',
+        location: '京王アリーナTOKYO'
+      }],
+      applications: [{
+        id: 'AP-046',
+        eventId: 'EV-014',
+        applyName: 'アソビストア一般会員先行',
+        startDatetime: '2026-12-17 12:00',
+        endDatetime: '2027-01-24 23:59',
+        resultDatetime: '2027-02-01 13:00',
+        payEndDatetime: '2027-02-05 23:59',
+        method: 'https://asobiticket2.asobistore.jp/receptions/12345'
+      }]
+    });
+    const resUpdate = envUpdateCandidate.ImportService.handleUpsertEventApplications(createSamplePayload());
+    expect(resUpdate.result).toBe('duplicate');
+    expect(resUpdate.skippedApplications[0].reason).toBe('update_candidate');
+    expect(resUpdate.warnings.length).toBeGreaterThan(0);
+  });
+
+  it('記号のみの名称・不正型・日時前後関係不正・data: URL を validation_error として弾くこと', () => {
+    const env = createImportContext();
+
+    const symbolRes = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      event: { brand: {}, name: '！！！～～～', startDate: '2027-03-13' },
+      applications: [{ applyName: '---', startDatetime: '2027-01-10 12:00', endDatetime: '2027-01-01 12:00', method: 'data:text/html,test' }]
+    }));
+
+    expect(symbolRes.result).toBe('validation_error');
+    expect(symbolRes.warnings.some(w => w.includes('event.brand'))).toBe(true);
+    expect(symbolRes.warnings.some(w => w.includes('event.name'))).toBe(true);
+    expect(symbolRes.warnings.some(w => w.includes('applyName'))).toBe(true);
+    expect(symbolRes.warnings.some(w => w.includes('endDatetime'))).toBe(true);
+    expect(symbolRes.warnings.some(w => w.includes('method'))).toBe(true);
   });
 });
