@@ -56,3 +56,57 @@
  * @property {function(ApplicationDto): string} getTimeStr - アイテムから時間文字列を抽出する関数
  */
 
+/**
+ * 外部取込API リクエスト内イベント入力 DTO
+ * @typedef {Object} ImportEventInput
+ * @property {string} [brand] - ブランド名
+ * @property {string} name - イベント名
+ * @property {string} startDate - 開催開始日 (yyyy-MM-dd)
+ * @property {string} [endDate] - 開催終了日 (yyyy-MM-dd)。省略・空文字時は startDate と同日
+ * @property {string} [location] - 会場名
+ * @property {string} [summary] - イベント概要（公式特設サイトURL + 開場・開演時刻）
+ */
+
+/**
+ * 外部取込API リクエスト内申込入力 DTO
+ * @typedef {Object} ImportApplicationInput
+ * @property {string} applyName - 受付名/区分
+ * @property {string} [startDatetime] - 申込開始日時 (yyyy-MM-dd HH:mm)
+ * @property {string} [endDatetime] - 申込締切日時 (yyyy-MM-dd HH:mm)
+ * @property {string} [resultDatetime] - 当落発表日時 (yyyy-MM-dd HH:mm)
+ * @property {string} [payEndDatetime] - 入金締切日時 (yyyy-MM-dd HH:mm)
+ * @property {string} [method] - 申込URLまたは応募手順
+ */
+
+/**
+ * 外部取込API オプション DTO
+ * @typedef {Object} ImportOptions
+ * @property {'require_approval' | 'create' | 'skip'} [newEventPolicy='require_approval'] - 新規イベント時の動作ポリシー
+ * @property {boolean} [createDiscordChannel=true] - 新規イベント登録時にDiscordチャンネルを作成するか
+ * @property {boolean} [notify=true] - 登録時にDiscord通知を送信するか
+ */
+
+/**
+ * 外部取込API リクエスト DTO
+ * @typedef {Object} UpsertEventApplicationsRequest
+ * @property {string} action - 'upsertEventApplications'
+ * @property {string} token - 認証秘密トークン
+ * @property {boolean} [dryRun=false] - true の場合は判定結果のみ返し副作用を起こさない
+ * @property {ImportEventInput} event - イベント情報
+ * @property {ImportApplicationInput[]} [applications] - 申込情報配列
+ * @property {ImportOptions} [options] - 実行オプション
+ */
+
+/**
+ * 外部取込API レスポンス DTO
+ * @typedef {Object} UpsertEventApplicationsResponse
+ * @property {boolean} success - 処理成否
+ * @property {boolean} dryRun - dryRun フラグ
+ * @property {'application_added' | 'candidate_detected' | 'event_created' | 'duplicate' | 'ambiguous' | 'skipped' | 'validation_error' | 'unauthorized'} result - 判定・処理結果コード
+ * @property {string|null} eventId - 一致または作成されたイベントID (EV-xxx)
+ * @property {boolean} createdEvent - イベントを新規作成したかどうか
+ * @property {string[]} addedApplicationIds - 新規追加された申込ID一覧 (AP-xxx)
+ * @property {Array<Object>} skippedApplications - 重複等でスキップされた申込情報一覧
+ * @property {string[]} warnings - 警告・エラーメッセージ一覧
+ */
+

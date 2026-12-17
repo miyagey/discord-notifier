@@ -54,5 +54,11 @@ const DISCORD_CATEGORY_ID = (typeof CONFIG !== 'undefined' && CONFIG.DISCORD_CAT
   ? CONFIG.DISCORD_CATEGORY_ID
   : (_props.getProperty("DISCORD_CATEGORY_ID") || "");
 
+/** 外部取込API (doPost) 認証用秘密トークン */
+const IMPORT_API_TOKEN = (typeof CONFIG !== 'undefined' && CONFIG.IMPORT_API_TOKEN)
+  ? CONFIG.IMPORT_API_TOKEN
+  : (_props.getProperty("IMPORT_API_TOKEN") || "");
+
+
 
 
