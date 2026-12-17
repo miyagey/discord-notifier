@@ -317,7 +317,11 @@ const DiscordService = {
     let url = undefined;
     if (method) {
       const trimmed = String(method).replace(/\r\n?/g, '\n').trim();
-      const isSingleLineUrl = !trimmed.includes('\n') && (trimmed.startsWith("http://") || trimmed.startsWith("https://"));
+      const isSingleLineUrl = !trimmed.includes('\n') &&
+        !/\s/.test(trimmed) &&
+        !trimmed.includes('<') &&
+        !trimmed.includes('>') &&
+        isValidHttpUrl(trimmed);
       if (isSingleLineUrl) {
         url = trimmed;
         fields.push({

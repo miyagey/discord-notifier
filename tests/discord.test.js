@@ -420,6 +420,28 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
       expect(embed2.url).toBeUndefined();
       expect(embed2.fields.find(f => f.name === '申込方法').value).toBe(multilineUrls);
     });
+
+    it('単一行でもURL＋後続テキストや > を含むURLはMarkdownリンク化せずそのまま表示すること', () => {
+      const urlWithText = 'https://example.com 詳細はこちら';
+      const embed1 = DiscordService.formatRemindEmbed({
+        brand: 'SideM',
+        eventName: 'LIVE',
+        applyName: '一般',
+        method: urlWithText
+      });
+      expect(embed1.url).toBeUndefined();
+      expect(embed1.fields.find(f => f.name === '申込方法').value).toBe(urlWithText);
+
+      const urlWithAngleBracket = 'https://example.com/a>b';
+      const embed2 = DiscordService.formatRemindEmbed({
+        brand: 'SideM',
+        eventName: 'LIVE',
+        applyName: '一般',
+        method: urlWithAngleBracket
+      });
+      expect(embed2.url).toBeUndefined();
+      expect(embed2.fields.find(f => f.name === '申込方法').value).toBe(urlWithAngleBracket);
+    });
   });
 
   describe('sendRemindNotification', () => {

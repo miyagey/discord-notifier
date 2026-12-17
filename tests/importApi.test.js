@@ -950,5 +950,43 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       applications: [{ applyName: 'テスト', method: 'DAY1：javascript:alert(1)' }]
     }), VALID_TOKEN);
     expect(jsScheme.result).toBe('validation_error');
+
+    const dangerousSchemes = [
+      '[x](javascript:alert(1))',
+      'data:text/html,<script>alert(1)</script>',
+      'vbscript:msgbox(1)',
+      'file:///etc/passwd'
+    ];
+    dangerousSchemes.forEach(method => {
+      const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+        applications: [{ applyName: 'テスト', method }]
+      }), VALID_TOKEN);
+      expect(res.result).toBe('validation_error');
+    });
+  });
+
+  it('先頭が = + - @ の method はシート書き込み時のみサニタイズされ、Discord 通知には元の値が渡されること', () => {
+    const env = createImportContext({
+      events: [{
+        id: 'EV-014',
+        brand: 'SideM',
+        eventName: 'THE IDOLM@STER SideM PRODUCER MEETING ～AJewelholIc!!!～',
+        startDate: '2027-03-13',
+        location: '京王アリーナTOKYO'
+      }],
+      nextApNum: 110
+    });
+
+    const rawMethod = '- 公式サイトをご確認ください';
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      applications: [{ applyName: '先頭ハイフン受付', method: rawMethod }],
+      options: { notify: true }
+    }), VALID_TOKEN);
+
+    expect(res.success).toBe(true);
+    expect(env.appsStore[0].method).toBe(`'${rawMethod}`);
+    expect(env.DiscordService.notifyNewApplication).toHaveBeenCalledWith(
+      expect.objectContaining({ method: rawMethod })
+    );
   });
 });

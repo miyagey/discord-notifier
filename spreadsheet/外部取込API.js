@@ -374,7 +374,7 @@ const ImportService = {
 
     for (let i = 0; i < applications.length; i++) {
       const app = applications[i];
-      const appDto = {
+      const sheetAppDto = {
         eventId: parentEvent.id,
         brand: parentEvent.brand || '',
         eventName: parentEvent.eventName || '',
@@ -386,9 +386,15 @@ const ImportService = {
         method: sanitizeSheetCellValue(app.method || '')
       };
 
+      const notifyAppDto = {
+        ...sheetAppDto,
+        applyName: app.applyName,
+        method: app.method || ''
+      };
+
       let applyId = '';
       try {
-        applyId = SheetService.insertApplication(appDto);
+        applyId = SheetService.insertApplication(sheetAppDto);
         addedIds.push(applyId);
       } catch (insertErr) {
         failedCount++;
@@ -404,7 +410,7 @@ const ImportService = {
 
       if (shouldNotify) {
         try {
-          DiscordService.notifyNewApplication(appDto);
+          DiscordService.notifyNewApplication(notifyAppDto);
         } catch (notifyErr) {
           logError('ImportService.registerApplications.notifyDiscord', notifyErr);
           warnings.push(`申込「${app.applyName}」(${applyId}) 登録後の Discord 通知に失敗しました: ${notifyErr.message}`);
@@ -738,7 +744,7 @@ const ImportService = {
             errors.push(`${prefix}.method は ${IMPORT_LIMITS.METHOD} 文字以内である必要があります。`);
           } else if (hasDisallowedControlChars(app.method)) {
             errors.push(`${prefix}.method に不正な制御文字が含まれています。`);
-          } else if (/(?:^|[\s:：])(?:javascript|data|vbscript|file):/i.test(normalizedMethod)) {
+          } else if (/\b(?:javascript|data|vbscript|file):/i.test(normalizedMethod)) {
             errors.push(`${prefix}.method に許可されていないURLスキームが含まれています。`);
           } else {
             const urlMatches = normalizedMethod.match(/https?:\/\/[^\s]*/gi) || [];
