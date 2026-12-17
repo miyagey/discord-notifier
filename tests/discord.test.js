@@ -398,6 +398,28 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
     it('item が null または未指定の場合は null を返すこと', () => {
       expect(DiscordService.formatRemindEmbed(null, {})).toBeNull();
     });
+
+    it('複数行の申込方法（URLで始まる場合を含む）が単一URLリンクとして崩れず改行を保持すること', () => {
+      const multilineLabelMethod = 'DAY1：https://asobiticket2.asobistore.jp/receptions/111\nDAY2：https://asobiticket2.asobistore.jp/receptions/222';
+      const embed1 = DiscordService.formatRemindEmbed({
+        brand: 'SideM',
+        eventName: 'LIVE',
+        applyName: '公式リセール',
+        method: multilineLabelMethod
+      });
+      expect(embed1.url).toBeUndefined();
+      expect(embed1.fields.find(f => f.name === '申込方法').value).toBe(multilineLabelMethod);
+
+      const multilineUrls = 'https://example.com/day1\nhttps://example.com/day2';
+      const embed2 = DiscordService.formatRemindEmbed({
+        brand: 'SideM',
+        eventName: 'LIVE',
+        applyName: '公式リセール',
+        method: multilineUrls
+      });
+      expect(embed2.url).toBeUndefined();
+      expect(embed2.fields.find(f => f.name === '申込方法').value).toBe(multilineUrls);
+    });
   });
 
   describe('sendRemindNotification', () => {

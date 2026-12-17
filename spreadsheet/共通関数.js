@@ -341,3 +341,28 @@ function sanitizeSheetCellValue(value) {
   }
   return value;
 }
+
+/**
+ * 申込方法 (method) の重複判定用に改行コード（LF/CRLF）と各行の前後空白を正規化する
+ * @param {string} method - 元の申込方法テキスト
+ * @returns {string} 正規化されたテキスト
+ */
+function normalizeMethodForMatch(method) {
+  if (!method) return '';
+  return String(method)
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map(line => line.trim())
+    .join('\n')
+    .trim();
+}
+
+/**
+ * 改行（\r, \n）以外の制御文字が含まれているかを判定する
+ * @param {string} str - 検証する文字列
+ * @returns {boolean} 禁止制御文字が含まれていれば true
+ */
+function hasDisallowedControlChars(str) {
+  if (typeof str !== 'string') return false;
+  return /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(str);
+}

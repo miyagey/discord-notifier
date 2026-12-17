@@ -500,7 +500,7 @@ const ImportService = {
     for (let i = 0; i < inputApps.length; i++) {
       const app = inputApps[i];
       const normApplyName = normalizeEventMatchText(app.applyName);
-      const normMethod = String(app.method || '').trim();
+      const normMethod = normalizeMethodForMatch(app.method);
 
       // リクエスト内の重複も防止
       const reqKey = [
@@ -528,7 +528,7 @@ const ImportService = {
         (ex.endDatetime || '') === (app.endDatetime || '') &&
         (ex.resultDatetime || '') === (app.resultDatetime || '') &&
         (ex.payEndDatetime || '') === (app.payEndDatetime || '') &&
-        String(ex.method || '').trim() === normMethod
+        normalizeMethodForMatch(ex.method) === normMethod
       );
 
       if (exactMatch) {
@@ -733,11 +733,19 @@ const ImportService = {
         if (typeof app.method !== 'string') {
           errors.push(`${prefix}.method は文字列である必要があります。`);
         } else {
-          const trimmedMethod = app.method.trim();
-          if (trimmedMethod.length > IMPORT_LIMITS.METHOD) {
+          const normalizedMethod = app.method.replace(/\r\n?/g, '\n').trim();
+          if (normalizedMethod.length > IMPORT_LIMITS.METHOD) {
             errors.push(`${prefix}.method は ${IMPORT_LIMITS.METHOD} 文字以内である必要があります。`);
-          } else if (trimmedMethod !== '' && !isValidHttpUrl(trimmedMethod)) {
-            errors.push(`${prefix}.method は空欄または有効な http(s) URL である必要があります。`);
+          } else if (hasDisallowedControlChars(app.method)) {
+            errors.push(`${prefix}.method に不正な制御文字が含まれています。`);
+          } else if (/(?:^|[\s:：])(?:javascript|data|vbscript|file):/i.test(normalizedMethod)) {
+            errors.push(`${prefix}.method に許可されていないURLスキームが含まれています。`);
+          } else {
+            const urlMatches = normalizedMethod.match(/https?:\/\/[^\s]*/gi) || [];
+            const hasInvalidUrl = urlMatches.some(u => !isValidHttpUrl(u));
+            if (hasInvalidUrl) {
+              errors.push(`${prefix}.method 内の http(s) URL 形式が不正です。`);
+            }
           }
         }
       }
@@ -793,7 +801,7 @@ const ImportService = {
         endDatetime: app.endDatetime ? String(app.endDatetime).trim() : '',
         resultDatetime: app.resultDatetime ? String(app.resultDatetime).trim() : '',
         payEndDatetime: app.payEndDatetime ? String(app.payEndDatetime).trim() : '',
-        method: app.method ? String(app.method).trim() : ''
+        method: app.method ? String(app.method).replace(/\r\n?/g, '\n').trim() : ''
       })),
       options: {
         newEventPolicy: opts.newEventPolicy || 'require_approval',

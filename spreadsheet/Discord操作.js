@@ -316,8 +316,9 @@ const DiscordService = {
 
     let url = undefined;
     if (method) {
-      const trimmed = String(method).trim();
-      if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+      const trimmed = String(method).replace(/\r\n?/g, '\n').trim();
+      const isSingleLineUrl = !trimmed.includes('\n') && (trimmed.startsWith("http://") || trimmed.startsWith("https://"));
+      if (isSingleLineUrl) {
         url = trimmed;
         fields.push({
           name: "申込方法",
@@ -327,7 +328,7 @@ const DiscordService = {
       } else {
         fields.push({
           name: "申込方法",
-          value: trimmed,
+          value: trimmed.substring(0, 1024),
           inline: false
         });
       }
