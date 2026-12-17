@@ -862,4 +862,131 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(symbolRes.warnings.some(w => w.includes('endDatetime'))).toBe(true);
     expect(symbolRes.warnings.some(w => w.includes('method'))).toBe(true);
   });
+
+  it('method の複数行ラベル付きURL・自由文・単一URL・空欄を受け付け、改行を保持して登録すること', () => {
+    const env = createImportContext({
+      events: [{
+        id: 'EV-014',
+        brand: 'SideM',
+        eventName: 'THE IDOLM@STER SideM PRODUCER MEETING ～AJewelholIc!!!～',
+        startDate: '2027-03-13',
+        location: '京王アリーナTOKYO'
+      }],
+      nextApNum: 100
+    });
+
+    const multilineMethod = 'DAY1：https://asobiticket2.asobistore.jp/receptions/111\nDAY2：https://asobiticket2.asobistore.jp/receptions/222';
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      applications: [
+        { applyName: '公式リセール', method: multilineMethod },
+        { applyName: 'ゲーム内応募', method: 'ゲームのお知らせから' },
+        { applyName: '単一URL受付', method: 'https://example.com/ticket' },
+        { applyName: '空欄受付', method: '' }
+      ]
+    }), VALID_TOKEN);
+
+    expect(res.success).toBe(true);
+    expect(res.result).toBe('application_added');
+    expect(res.addedApplicationIds).toEqual(['AP-100', 'AP-101', 'AP-102', 'AP-103']);
+    expect(env.appsStore[0].method).toBe(multilineMethod);
+    expect(env.appsStore[1].method).toBe('ゲームのお知らせから');
+    expect(env.appsStore[2].method).toBe('https://example.com/ticket');
+    expect(env.appsStore[3].method).toBe('');
+  });
+
+  it('同じ複数行 method（LF/CRLF・前後空白の差を含む）の再送が duplicate になること', () => {
+    const env = createImportContext({
+      events: [{
+        id: 'EV-014',
+        brand: 'SideM',
+        eventName: 'THE IDOLM@STER SideM PRODUCER MEETING ～AJewelholIc!!!～',
+        startDate: '2027-03-13',
+        location: '京王アリーナTOKYO'
+      }],
+      applications: [{
+        id: 'AP-011',
+        eventId: 'EV-014',
+        applyName: '公式リセール',
+        startDatetime: '2026-12-17 12:00',
+        endDatetime: '2027-01-24 23:59',
+        method: 'DAY1：https://asobiticket2.asobistore.jp/receptions/111\nDAY2：https://asobiticket2.asobistore.jp/receptions/222'
+      }]
+    });
+
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      applications: [{
+        applyName: '公式リセール',
+        startDatetime: '2026-12-17 12:00',
+        endDatetime: '2027-01-24 23:59',
+        method: '  DAY1：https://asobiticket2.asobistore.jp/receptions/111  \r\n  DAY2：https://asobiticket2.asobistore.jp/receptions/222  '
+      }]
+    }), VALID_TOKEN);
+
+    expect(res.success).toBe(true);
+    expect(res.result).toBe('duplicate');
+    expect(res.skippedApplications).toHaveLength(1);
+    expect(res.skippedApplications[0].existingId).toBe('AP-011');
+  });
+
+  it('method の文字数上限超過・制御文字・壊れたURL・危険スキームが validation_error で弾かれること', () => {
+    const env = createImportContext();
+
+    const overLimit = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      applications: [{ applyName: 'テスト', method: 'a'.repeat(1001) }]
+    }), VALID_TOKEN);
+    expect(overLimit.result).toBe('validation_error');
+
+    const controlChar = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      applications: [{ applyName: 'テスト', method: 'DAY1：https://example.com\x00' }]
+    }), VALID_TOKEN);
+    expect(controlChar.result).toBe('validation_error');
+
+    const brokenUrl = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      applications: [{ applyName: 'テスト', method: 'DAY1：https://' }]
+    }), VALID_TOKEN);
+    expect(brokenUrl.result).toBe('validation_error');
+
+    const jsScheme = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      applications: [{ applyName: 'テスト', method: 'DAY1：javascript:alert(1)' }]
+    }), VALID_TOKEN);
+    expect(jsScheme.result).toBe('validation_error');
+
+    const dangerousSchemes = [
+      '[x](javascript:alert(1))',
+      'data:text/html,<script>alert(1)</script>',
+      'vbscript:msgbox(1)',
+      'file:///etc/passwd'
+    ];
+    dangerousSchemes.forEach(method => {
+      const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+        applications: [{ applyName: 'テスト', method }]
+      }), VALID_TOKEN);
+      expect(res.result).toBe('validation_error');
+    });
+  });
+
+  it('先頭が = + - @ の method はシート書き込み時のみサニタイズされ、Discord 通知には元の値が渡されること', () => {
+    const env = createImportContext({
+      events: [{
+        id: 'EV-014',
+        brand: 'SideM',
+        eventName: 'THE IDOLM@STER SideM PRODUCER MEETING ～AJewelholIc!!!～',
+        startDate: '2027-03-13',
+        location: '京王アリーナTOKYO'
+      }],
+      nextApNum: 110
+    });
+
+    const rawMethod = '- 公式サイトをご確認ください';
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      applications: [{ applyName: '先頭ハイフン受付', method: rawMethod }],
+      options: { notify: true }
+    }), VALID_TOKEN);
+
+    expect(res.success).toBe(true);
+    expect(env.appsStore[0].method).toBe(`'${rawMethod}`);
+    expect(env.DiscordService.notifyNewApplication).toHaveBeenCalledWith(
+      expect.objectContaining({ method: rawMethod })
+    );
+  });
 });

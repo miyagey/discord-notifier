@@ -150,7 +150,7 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
 - **サポートアクション**: `action: "upsertEventApplications"`
 - **入力検証・安全性**:
   - `event.name`（必須・記号のみ不可・200文字以内）、`event.brand` / `event.location`（文字列・100文字以内）、`event.summary`（文字列・2000文字以内）、`event.startDate` (`yyyy-MM-dd`)、`event.endDate` (`yyyy-MM-dd`、空なら `startDate` と同日、`startDate` 以降)。
-  - `applications`（最大50件）の各項目：`applyName`（必須・記号のみ不可・200文字以内）、各種日時 (`yyyy-MM-dd HH:mm` かつ前後関係整合)、`method`（空欄または有効な `http(s)://` URL、1000文字以内）。
+  - `applications`（最大50件）の各項目：`applyName`（必須・記号のみ不可・200文字以内）、各種日時 (`yyyy-MM-dd HH:mm` かつ前後関係整合)、`method`（空欄、単一 `http(s)://` URL、ラベル付きURLを含む複数行テキスト、または応募手順テキスト。1000文字以内・制御文字/危険スキーム不可・含む `http(s)://` URL 形式を検証）。
   - 不正時は副作用なしで `validation_error` を返却。またシートへ書き込む文字列は数式インジェクション対策（先頭 `=`, `+`, `-`, `@` 等への `'` 付与）を実施。
 - **排他制御**: `dryRun: false` の場合、`LockService.getScriptLock()` により登録処理全体を直列化し、`EV-xxx` / `AP-xxx` の採番競合を防止（タイムアウト時は `lock_timeout` を返却）。
 - **重複判定（自然キー）**:
