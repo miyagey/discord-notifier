@@ -25,11 +25,22 @@ const ImportService = {
 
   /**
    * 外部取込API (upsertEventApplications) のメイン処理
+   * 認証はクエリパラメータ等から渡される authToken のみで行い、payload.token は参照しない。
    * @param {UpsertEventApplicationsRequest} payload - リクエストJSONオブジェクト
+   * @param {string} [authToken] - クエリパラメータから取得した認証トークン
    * @returns {UpsertEventApplicationsResponse}
    */
-  handleUpsertEventApplications(payload) {
+  handleUpsertEventApplications(payload, authToken) {
     const dryRun = Boolean(payload && payload.dryRun === true);
+
+    if (!this.verifyToken(authToken)) {
+      return this.buildResponse({
+        success: false,
+        dryRun: dryRun,
+        result: 'unauthorized',
+        warnings: ['認証に失敗しました。']
+      });
+    }
 
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       return this.buildResponse({
@@ -37,15 +48,6 @@ const ImportService = {
         dryRun: false,
         result: 'validation_error',
         warnings: ['リクエストボディは JSON オブジェクトである必要があります。']
-      });
-    }
-
-    if (!this.verifyToken(payload.token)) {
-      return this.buildResponse({
-        success: false,
-        dryRun: dryRun,
-        result: 'unauthorized',
-        warnings: ['認証に失敗しました。']
       });
     }
 

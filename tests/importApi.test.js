@@ -190,10 +190,11 @@ function createImportContext(options = {}) {
   };
 }
 
+const VALID_TOKEN = 'secret-token-123';
+
 function createSamplePayload(overrides = {}) {
   return {
     action: 'upsertEventApplications',
-    token: 'secret-token-123',
     dryRun: false,
     event: {
       brand: 'SideM',
@@ -225,9 +226,9 @@ function createSamplePayload(overrides = {}) {
 describe('外部取込API (ImportService / doPost) の単体テスト', () => {
   it('トークン不一致で unauthorized になり、副作用やトークン漏洩がないこと', () => {
     const env = createImportContext({ token: 'correct-secret' });
-    const payload = createSamplePayload({ token: 'wrong-secret' });
+    const payload = createSamplePayload();
 
-    const res = env.ImportService.handleUpsertEventApplications(payload);
+    const res = env.ImportService.handleUpsertEventApplications(payload, 'wrong-secret');
 
     expect(res.success).toBe(false);
     expect(res.result).toBe('unauthorized');
@@ -245,9 +246,9 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
 
   it('IMPORT_API_TOKEN 未設定時は安全側に倒して unauthorized になること', () => {
     const env = createImportContext({ token: '' });
-    const payload = createSamplePayload({ token: '' });
+    const payload = createSamplePayload();
 
-    const res = env.ImportService.handleUpsertEventApplications(payload);
+    const res = env.ImportService.handleUpsertEventApplications(payload, '');
 
     expect(res.success).toBe(false);
     expect(res.result).toBe('unauthorized');
@@ -267,7 +268,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       }
     });
 
-    const res = env.ImportService.handleUpsertEventApplications(payload);
+    const res = env.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
 
     expect(res.success).toBe(false);
     expect(res.result).toBe('validation_error');
@@ -291,7 +292,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       ]
     });
 
-    const res = env.ImportService.handleUpsertEventApplications(payload);
+    const res = env.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
     expect(res.success).toBe(false);
     expect(res.result).toBe('validation_error');
   });
@@ -311,7 +312,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     });
     const payload = createSamplePayload({ dryRun: true });
 
-    const res = env.ImportService.handleUpsertEventApplications(payload);
+    const res = env.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
 
     expect(res.success).toBe(true);
     expect(res.dryRun).toBe(true);
@@ -354,7 +355,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     });
     const payload = createSamplePayload();
 
-    const res = env.ImportService.handleUpsertEventApplications(payload);
+    const res = env.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
 
     expect(res.success).toBe(true);
     expect(res.result).toBe('application_added');
@@ -393,7 +394,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     });
     const payload = createSamplePayload();
 
-    const res = env.ImportService.handleUpsertEventApplications(payload);
+    const res = env.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
 
     expect(res.success).toBe(true);
     expect(res.result).toBe('duplicate');
@@ -415,7 +416,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       }
     });
 
-    const res = env.ImportService.handleUpsertEventApplications(payload);
+    const res = env.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
 
     expect(res.success).toBe(true);
     expect(res.result).toBe('candidate_detected');
@@ -437,7 +438,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       }
     });
 
-    const res = env.ImportService.handleUpsertEventApplications(payload);
+    const res = env.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
 
     expect(res.success).toBe(true);
     expect(res.result).toBe('event_created');
@@ -474,7 +475,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     });
     const payload = createSamplePayload();
 
-    const res = env.ImportService.handleUpsertEventApplications(payload);
+    const res = env.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
 
     expect(res.success).toBe(false);
     expect(res.result).toBe('ambiguous');
@@ -494,12 +495,12 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       }
     });
 
-    const firstRes = env.ImportService.handleUpsertEventApplications(payload);
+    const firstRes = env.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
     expect(firstRes.result).toBe('event_created');
     expect(firstRes.eventId).toBe('EV-020');
     expect(firstRes.addedApplicationIds).toEqual(['AP-060']);
 
-    const secondRes = env.ImportService.handleUpsertEventApplications(payload);
+    const secondRes = env.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
     expect(secondRes.success).toBe(true);
     expect(secondRes.result).toBe('duplicate');
     expect(secondRes.eventId).toBe('EV-020');
@@ -525,7 +526,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       }
     });
 
-    const res = env.ImportService.handleUpsertEventApplications(payload);
+    const res = env.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
 
     expect(res.success).toBe(true);
     expect(res.result).toBe('event_created');
@@ -533,7 +534,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.warnings.some(w => w.includes('書き戻しが失敗'))).toBe(true);
   });
 
-  it('doPost(e) が JSON リクエストを受け取り JSON レスポンスを返すこと', () => {
+  it('doPost(e) がクエリパラメータのトークンのみで認証し、JSON レスポンスを返すこと', () => {
     const env = createImportContext({
       options: {},
       nextEvNum: 1,
@@ -542,6 +543,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     const payload = createSamplePayload();
 
     const output = env.doPost({
+      parameter: { token: VALID_TOKEN },
       postData: { contents: JSON.stringify(payload) }
     });
 
@@ -551,9 +553,40 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(parsed.result).toBe('candidate_detected');
   });
 
+  it('doPost(e) でクエリパラメータのトークンが不正・欠落している場合（本文に token があっても）unauthorized になり副作用がないこと', () => {
+    const env = createImportContext({ token: VALID_TOKEN });
+    const payloadWithBodyToken = createSamplePayload({ token: VALID_TOKEN });
+
+    // 本文に正しい token があってもクエリパラメータがなければ unauthorized
+    const noQueryRes = JSON.parse(env.doPost({
+      postData: { contents: JSON.stringify(payloadWithBodyToken) }
+    }).getContent());
+    expect(noQueryRes.success).toBe(false);
+    expect(noQueryRes.result).toBe('unauthorized');
+
+    // クエリパラメータのトークンが不正なら unauthorized
+    const wrongQueryRes = JSON.parse(env.doPost({
+      parameter: { token: 'wrong-query-token' },
+      postData: { contents: JSON.stringify(payloadWithBodyToken) }
+    }).getContent());
+    expect(wrongQueryRes.success).toBe(false);
+    expect(wrongQueryRes.result).toBe('unauthorized');
+
+    // トークンがどこにもない場合も unauthorized
+    const emptyRes = JSON.parse(env.doPost({
+      postData: { contents: JSON.stringify(createSamplePayload()) }
+    }).getContent());
+    expect(emptyRes.success).toBe(false);
+    expect(emptyRes.result).toBe('unauthorized');
+
+    expect(env.SheetService.fetchEvents).not.toHaveBeenCalled();
+    expect(env.SheetService.insertEvent).not.toHaveBeenCalled();
+  });
+
   it('doPost(e) に不正な JSON が渡された場合は validation_error を返すこと', () => {
     const env = createImportContext();
     const output = env.doPost({
+      parameter: { token: VALID_TOKEN },
       postData: { contents: '{invalid-json' }
     });
 
@@ -565,7 +598,9 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
   it('doPost(e) で postData 欠落時は validation_error、内部例外時は internal_error を返し内部詳細を露出しないこと', () => {
     const env = createImportContext();
 
-    const emptyRes = JSON.parse(env.doPost({}).getContent());
+    const emptyRes = JSON.parse(env.doPost({
+      parameter: { token: VALID_TOKEN }
+    }).getContent());
     expect(emptyRes.success).toBe(false);
     expect(emptyRes.result).toBe('validation_error');
 
@@ -573,6 +608,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       throw new Error('SENSITIVE_INTERNAL_DETAIL');
     };
     const errRes = JSON.parse(env.doPost({
+      parameter: { token: VALID_TOKEN },
       postData: { contents: JSON.stringify(createSamplePayload()) }
     }).getContent());
     expect(errRes.success).toBe(false);
@@ -593,7 +629,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       options: { newEventPolicy: 'create', createDiscordChannel: true, notify: true }
     });
 
-    const res = env.ImportService.handleUpsertEventApplications(payload);
+    const res = env.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
 
     expect(res.success).toBe(true);
     expect(res.result).toBe('event_created');
@@ -617,7 +653,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
         { applyName: '失敗する申込', method: 'https://example.com/2' }
       ],
       options: { newEventPolicy: 'create', createDiscordChannel: false, notify: false }
-    }));
+    }), VALID_TOKEN);
 
     expect(partialRes.success).toBe(true);
     expect(partialRes.result).toBe('partial_success');
@@ -636,7 +672,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     const allFailRes = allFailEnv.ImportService.handleUpsertEventApplications(createSamplePayload({
       applications: [{ applyName: '失敗する申込', method: 'https://example.com/2' }],
       options: { newEventPolicy: 'create', createDiscordChannel: false, notify: false }
-    }));
+    }), VALID_TOKEN);
 
     expect(allFailRes.success).toBe(false);
     expect(allFailRes.result).toBe('partial_success');
@@ -663,7 +699,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
         { applyName: '成功申込', method: 'https://example.com/ok' },
         { applyName: '失敗申込', method: 'https://example.com/ng' }
       ]
-    }));
+    }), VALID_TOKEN);
     expect(partialRes.success).toBe(true);
     expect(partialRes.result).toBe('partial_success');
     expect(partialRes.addedApplicationIds).toEqual(['AP-090']);
@@ -679,7 +715,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     });
     const allFailRes = allFailEnv.ImportService.handleUpsertEventApplications(createSamplePayload({
       applications: [{ applyName: '失敗申込', method: 'https://example.com/ng' }]
-    }));
+    }), VALID_TOKEN);
     expect(allFailRes.success).toBe(false);
     expect(allFailRes.result).toBe('internal_error');
     expect(allFailRes.addedApplicationIds).toEqual([]);
@@ -689,7 +725,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     const env = createImportContext({ failInsertEvent: true });
     const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
       options: { newEventPolicy: 'create', createDiscordChannel: true, notify: true }
-    }));
+    }), VALID_TOKEN);
 
     expect(res.success).toBe(false);
     expect(res.result).toBe('internal_error');
@@ -708,7 +744,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     });
     const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
       options: { newEventPolicy: 'create', createDiscordChannel: true, notify: true }
-    }));
+    }), VALID_TOKEN);
 
     expect(res.success).toBe(true);
     expect(res.result).toBe('event_created');
@@ -723,14 +759,14 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     });
     const resFalse = envFalse.ImportService.handleUpsertEventApplications(createSamplePayload({
       options: { newEventPolicy: 'create', createDiscordChannel: true, notify: true }
-    }));
+    }), VALID_TOKEN);
     expect(resFalse.warnings.some(w => w.includes('Google カレンダー予定'))).toBe(true);
     expect(resFalse.warnings.some(w => w.includes('Discord チャンネル'))).toBe(true);
   });
 
   it('ロック取得タイムアウト時に lock_timeout を返し、例外発生時もロックを解放すること', () => {
     const timeoutEnv = createImportContext({ failWaitLock: true });
-    const timeoutRes = timeoutEnv.ImportService.handleUpsertEventApplications(createSamplePayload());
+    const timeoutRes = timeoutEnv.ImportService.handleUpsertEventApplications(createSamplePayload(), VALID_TOKEN);
     expect(timeoutRes.success).toBe(false);
     expect(timeoutRes.result).toBe('lock_timeout');
 
@@ -738,7 +774,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     errEnv.SheetService.fetchEvents = () => {
       throw new Error('Unexpected fetch error');
     };
-    expect(() => errEnv.ImportService.handleUpsertEventApplications(createSamplePayload())).toThrow('Unexpected fetch error');
+    expect(() => errEnv.ImportService.handleUpsertEventApplications(createSamplePayload(), VALID_TOKEN)).toThrow('Unexpected fetch error');
     expect(errEnv.lockCalls.waitLock).toBe(1);
     expect(errEnv.lockCalls.releaseLock).toBe(1);
   });
@@ -749,16 +785,13 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       scriptPropertyToken: 'script-prop-token'
     });
 
-    const rejected = env.ImportService.handleUpsertEventApplications(createSamplePayload({
-      token: 'local-config-token'
-    }));
+    const rejected = env.ImportService.handleUpsertEventApplications(createSamplePayload(), 'local-config-token');
     expect(rejected.result).toBe('unauthorized');
 
     const accepted = env.ImportService.handleUpsertEventApplications(createSamplePayload({
-      token: 'script-prop-token',
       dryRun: true,
       options: { newEventPolicy: 'create' }
-    }));
+    }), 'script-prop-token');
     expect(accepted.success).toBe(true);
     expect(accepted.result).toBe('event_created');
     expect(accepted.createdEvent).toBe(false);
@@ -774,7 +807,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
         location: '幕張メッセ'
       }]
     });
-    const resVenue = envConflictVenue.ImportService.handleUpsertEventApplications(createSamplePayload());
+    const resVenue = envConflictVenue.ImportService.handleUpsertEventApplications(createSamplePayload(), VALID_TOKEN);
     expect(resVenue.result).toBe('ambiguous');
     expect(resVenue.candidateEventIds).toEqual(['EV-001']);
 
@@ -786,7 +819,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
         location: ''
       }]
     });
-    const resNear = envNearNoVenue.ImportService.handleUpsertEventApplications(createSamplePayload());
+    const resNear = envNearNoVenue.ImportService.handleUpsertEventApplications(createSamplePayload(), VALID_TOKEN);
     expect(resNear.result).toBe('ambiguous');
     expect(resNear.candidateEventIds).toEqual(['EV-002']);
 
@@ -808,7 +841,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
         method: 'https://asobiticket2.asobistore.jp/receptions/12345'
       }]
     });
-    const resUpdate = envUpdateCandidate.ImportService.handleUpsertEventApplications(createSamplePayload());
+    const resUpdate = envUpdateCandidate.ImportService.handleUpsertEventApplications(createSamplePayload(), VALID_TOKEN);
     expect(resUpdate.result).toBe('duplicate');
     expect(resUpdate.skippedApplications[0].reason).toBe('update_candidate');
     expect(resUpdate.warnings.length).toBeGreaterThan(0);
@@ -820,7 +853,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     const symbolRes = env.ImportService.handleUpsertEventApplications(createSamplePayload({
       event: { brand: {}, name: '！！！～～～', startDate: '2027-03-13' },
       applications: [{ applyName: '---', startDatetime: '2027-01-10 12:00', endDatetime: '2027-01-01 12:00', method: 'data:text/html,test' }]
-    }));
+    }), VALID_TOKEN);
 
     expect(symbolRes.result).toBe('validation_error');
     expect(symbolRes.warnings.some(w => w.includes('event.brand'))).toBe(true);

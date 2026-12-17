@@ -90,7 +90,6 @@
  * 外部取込API リクエスト DTO
  * @typedef {Object} UpsertEventApplicationsRequest
  * @property {string} action - 'upsertEventApplications'
- * @property {string} token - 認証秘密トークン
  * @property {boolean} [dryRun=false] - true の場合は判定結果のみ返し副作用を起こさない
  * @property {ImportEventInput} event - イベント情報
  * @property {ImportApplicationInput[]} [applications] - 申込情報配列

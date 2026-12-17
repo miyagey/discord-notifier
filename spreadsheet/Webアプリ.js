@@ -31,6 +31,22 @@ function doGet(e) {
 function doPost(e) {
   let responseBody;
   try {
+    const queryToken = (e && e.parameter && typeof e.parameter.token === 'string')
+      ? e.parameter.token
+      : '';
+
+    if (!ImportService.verifyToken(queryToken)) {
+      responseBody = ImportService.buildResponse({
+        success: false,
+        dryRun: false,
+        result: 'unauthorized',
+        warnings: ['認証に失敗しました。']
+      });
+      return ContentService
+        .createTextOutput(JSON.stringify(responseBody))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
     const rawContents = (e && e.postData && typeof e.postData.contents === 'string')
       ? e.postData.contents
       : '';
@@ -58,7 +74,7 @@ function doPost(e) {
           .setMimeType(ContentService.MimeType.JSON);
       }
 
-      responseBody = ImportService.handleUpsertEventApplications(payload);
+      responseBody = ImportService.handleUpsertEventApplications(payload, queryToken);
     }
   } catch (error) {
     logError('doPost', error);

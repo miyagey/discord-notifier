@@ -145,7 +145,8 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
 
 外部の監視エージェント（Muse 等）から JSON リクエストでイベント・申込を一括登録する HTTP POST エンドポイントです（ハイブリッド方式）。
 
-- **認証**: リクエストボディの `token` を Script Properties の `IMPORT_API_TOKEN`（最優先）と照合。未設定時または不一致時は副作用なしで `unauthorized` を返却（トークンはログ・シート・レスポンスに出力しない）。
+- **エンドポイント**: `POST https://script.google.com/macros/s/<デプロイID>/exec?token=<token>`
+- **認証**: クエリパラメータ `token`（`e.parameter.token`）のみを Script Properties の `IMPORT_API_TOKEN`（最優先）と照合。JSON 本文の `token` は使用せず無視する。未設定時または不一致時は副作用なしで `unauthorized` を返却（トークンおよびクエリ付き URL はログ・シート・レスポンスに出力しない）。
 - **サポートアクション**: `action: "upsertEventApplications"`
 - **入力検証・安全性**:
   - `event.name`（必須・記号のみ不可・200文字以内）、`event.brand` / `event.location`（文字列・100文字以内）、`event.summary`（文字列・2000文字以内）、`event.startDate` (`yyyy-MM-dd`)、`event.endDate` (`yyyy-MM-dd`、空なら `startDate` と同日、`startDate` 以降)。
