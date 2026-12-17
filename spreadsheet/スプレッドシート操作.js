@@ -385,23 +385,47 @@ const SheetService = {
   },
 
   /**
+   * イベントマスターのイベントIDを指定してカレンダーIDを書き戻し更新する
+   * @param {string} eventId - イベントID (EV-xxx)
+   * @param {string} calId - カレンダーイベントID
+   * @returns {boolean} 更新に成功した場合は true
+   */
+  updateCalendarEventId(eventId, calId) {
+    if (!eventId || !calId) return false;
+    const sheet = this.getMasterSheet();
+    if (!sheet) return false;
+
+    const values = sheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][MASTER_COL.ID]).trim() === String(eventId).trim()) {
+        sheet.getRange(i + 1, MASTER_COL.CAL_ID + 1).setValue(calId);
+        Logger.log(`イベント ${eventId} にカレンダーID (${calId}) を書き戻しました。`);
+        return true;
+      }
+    }
+    return false;
+  },
+
+  /**
    * イベントマスターの Discord チャンネルIDを書き戻し更新する
    * @param {string} eventId - イベントID (EV-xxx)
    * @param {string} discordChannelId - Discord チャンネルID
+   * @returns {boolean} 更新に成功した場合は true
    */
   updateDiscordChannelId(eventId, discordChannelId) {
-    if (!eventId || !discordChannelId) return;
+    if (!eventId || !discordChannelId) return false;
     const sheet = this.getMasterSheet();
-    if (!sheet) return;
+    if (!sheet) return false;
 
     const values = sheet.getDataRange().getValues();
     for (let i = 1; i < values.length; i++) {
       if (String(values[i][MASTER_COL.ID]).trim() === String(eventId).trim()) {
         sheet.getRange(i + 1, MASTER_COL.DISCORD_CHANNEL_ID + 1).setValue(discordChannelId);
         Logger.log(`イベント ${eventId} に Discord チャンネルID (${discordChannelId}) を書き戻しました。`);
-        return;
+        return true;
       }
     }
+    return false;
   },
 
   /**

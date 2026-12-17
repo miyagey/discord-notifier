@@ -14,6 +14,11 @@ let extractFirstUrl;
 let extractOgpImageUrl;
 let calculateEventStatus;
 let calculateApplicationStatus;
+let normalizeEventMatchText;
+let isValidDateString;
+let isValidDatetimeString;
+let isValidHttpUrl;
+let sanitizeSheetCellValue;
 
 beforeAll(() => {
   const context = {
@@ -68,6 +73,11 @@ beforeAll(() => {
   extractOgpImageUrl = context.extractOgpImageUrl;
   calculateEventStatus = context.calculateEventStatus;
   calculateApplicationStatus = context.calculateApplicationStatus;
+  normalizeEventMatchText = context.normalizeEventMatchText;
+  isValidDateString = context.isValidDateString;
+  isValidDatetimeString = context.isValidDatetimeString;
+  isValidHttpUrl = context.isValidHttpUrl;
+  sanitizeSheetCellValue = context.sanitizeSheetCellValue;
 });
 
 describe('共通関数.js (ユーティリティ・フォーマッター) の単体テスト', () => {
@@ -283,6 +293,52 @@ describe('共通関数.js (ユーティリティ・フォーマッター) の単
     it('OGP画像タグが存在しない場合は null を返すこと', () => {
       expect(extractOgpImageUrl('<html><head><title>Test</title></head></html>')).toBeNull();
       expect(extractOgpImageUrl(null)).toBeNull();
+    });
+  });
+
+  describe('normalizeEventMatchText', () => {
+    it('全角・半角、空白、記号の揺れを吸収しつつ大文字小文字を統一すること', () => {
+      const a = 'ＴＨＥ　ＩＤＯＬＭ＠ＳＴＥＲ　ＳｉｄｅＭ ～AJewelholIc!!!～';
+      const b = 'THE IDOLM@STER SideM 〜ajewelholic!〜';
+      expect(normalizeEventMatchText(a)).toBe(normalizeEventMatchText(b));
+    });
+
+    it('Day1 と Day2 は区別されること', () => {
+      expect(normalizeEventMatchText('ライブ公演 Day1')).not.toBe(
+        normalizeEventMatchText('ライブ公演 Day2')
+      );
+    });
+  });
+
+  describe('isValidDateString / isValidDatetimeString / isValidHttpUrl', () => {
+    it('yyyy-MM-dd の妥当性を正しく検証すること', () => {
+      expect(isValidDateString('2027-03-13')).toBe(true);
+      expect(isValidDateString('2027-02-29')).toBe(false);
+      expect(isValidDateString('2027-02-30')).toBe(false);
+      expect(isValidDateString('2027/03/13')).toBe(false);
+      expect(isValidDateString('')).toBe(false);
+    });
+
+    it('yyyy-MM-dd HH:mm の妥当性を正しく検証すること', () => {
+      expect(isValidDatetimeString('2026-12-17 12:00')).toBe(true);
+      expect(isValidDatetimeString('2027-01-24 23:59')).toBe(true);
+      expect(isValidDatetimeString('2027-01-24 24:00')).toBe(false);
+      expect(isValidDatetimeString('2027-01-24')).toBe(false);
+    });
+
+    it('HTTP/HTTPS URL の妥当性を正しく検証すること', () => {
+      expect(isValidHttpUrl('https://eplus.jp/sf/detail/12345')).toBe(true);
+      expect(isValidHttpUrl('http://example.com')).toBe(true);
+      expect(isValidHttpUrl('javascript:alert(1)')).toBe(false);
+      expect(isValidHttpUrl('https://invalid url')).toBe(false);
+    });
+
+    it('sanitizeSheetCellValue が数式インジェクションの先頭文字をエスケープすること', () => {
+      expect(sanitizeSheetCellValue('=HYPERLINK("http://evil")')).toBe('\'=HYPERLINK("http://evil")');
+      expect(sanitizeSheetCellValue('+1+2')).toBe('\'+1+2');
+      expect(sanitizeSheetCellValue(' -cmd')).toBe('\' -cmd');
+      expect(sanitizeSheetCellValue('@SUM(A1)')).toBe('\'@SUM(A1)');
+      expect(sanitizeSheetCellValue('通常のイベント名')).toBe('通常のイベント名');
     });
   });
 });

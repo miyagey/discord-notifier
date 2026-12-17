@@ -267,3 +267,77 @@ function calculateApplicationStatus(start, end, result, payEnd, sheetStatus) {
 
   return '期間終了';
 }
+
+/**
+ * イベント名・会場・受付名の重複判定用に文字列を正規化する
+ * 全角・半角の統一（NFKC）、小文字化、空白と装飾記号の除去を行う。
+ * 数字（Day1 / Day2 等）は保持する。
+ * @param {string} text - 元の文字列
+ * @returns {string} 正規化された文字列
+ */
+function normalizeEventMatchText(text) {
+  if (!text) return '';
+  return String(text)
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s\u3000]+/g, '')
+    .replace(/[~〜～\-―‐−・･!！?？:：;；,、.。'"’”`´()（）\[\]［］{}｛｝【】『』「」<>＜＞/／\\|`^_*＋+＝=]/g, '');
+}
+
+/**
+ * 文字列が yyyy-MM-dd 形式かつ実在する日付であるかを検証する
+ * @param {string} dateStr - 検証する日付文字列
+ * @returns {boolean}
+ */
+function isValidDateString(dateStr) {
+  if (typeof dateStr !== 'string') return false;
+  const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const day = parseInt(match[3], 10);
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return d.getUTCFullYear() === year && (d.getUTCMonth() + 1) === month && d.getUTCDate() === day;
+}
+
+/**
+ * 文字列が yyyy-MM-dd HH:mm 形式かつ実在する日時であるかを検証する
+ * @param {string} datetimeStr - 検証する日時文字列
+ * @returns {boolean}
+ */
+function isValidDatetimeString(datetimeStr) {
+  if (typeof datetimeStr !== 'string') return false;
+  const match = datetimeStr.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})$/);
+  if (!match) return false;
+
+  if (!isValidDateString(match[1])) return false;
+  const hour = parseInt(match[2], 10);
+  const minute = parseInt(match[3], 10);
+  return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59;
+}
+
+/**
+ * 文字列が有効な HTTP/HTTPS URL 形式であるかを検証する
+ * @param {string} urlStr - 検証するURL文字列
+ * @returns {boolean}
+ */
+function isValidHttpUrl(urlStr) {
+  if (typeof urlStr !== 'string') return false;
+  return /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(urlStr.trim());
+}
+
+/**
+ * スプレッドシートの数式インジェクション対策として危険な先頭文字をエスケープする
+ * @param {string} value - セルに書き込む文字列
+ * @returns {string} サニタイズされた文字列
+ */
+function sanitizeSheetCellValue(value) {
+  if (typeof value !== 'string') return '';
+  if (/^[\s]*[=+\-@\t\r]/.test(value)) {
+    return `'${value}`;
+  }
+  return value;
+}

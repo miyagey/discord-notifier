@@ -24,6 +24,74 @@ function doGet(e) {
 }
 
 /**
+ * Webアプリ公開時のHTTP POSTリクエストハンドラ（外部取込API）
+ * @param {Object} e - イベントパラメータ
+ * @returns {GoogleAppsScript.Content.TextOutput}
+ */
+function doPost(e) {
+  let responseBody;
+  try {
+    const queryToken = (e && e.parameter && typeof e.parameter.token === 'string')
+      ? e.parameter.token
+      : '';
+
+    if (!ImportService.verifyToken(queryToken)) {
+      responseBody = ImportService.buildResponse({
+        success: false,
+        dryRun: false,
+        result: 'unauthorized',
+        warnings: ['認証に失敗しました。']
+      });
+      return ContentService
+        .createTextOutput(JSON.stringify(responseBody))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const rawContents = (e && e.postData && typeof e.postData.contents === 'string')
+      ? e.postData.contents
+      : '';
+
+    if (!rawContents) {
+      responseBody = ImportService.buildResponse({
+        success: false,
+        dryRun: false,
+        result: 'validation_error',
+        warnings: ['リクエストボディが空です。']
+      });
+    } else {
+      let payload;
+      try {
+        payload = JSON.parse(rawContents);
+      } catch (parseErr) {
+        responseBody = ImportService.buildResponse({
+          success: false,
+          dryRun: false,
+          result: 'validation_error',
+          warnings: ['リクエストボディの JSON 解析に失敗しました。']
+        });
+        return ContentService
+          .createTextOutput(JSON.stringify(responseBody))
+          .setMimeType(ContentService.MimeType.JSON);
+      }
+
+      responseBody = ImportService.handleUpsertEventApplications(payload, queryToken);
+    }
+  } catch (error) {
+    logError('doPost', error);
+    responseBody = ImportService.buildResponse({
+      success: false,
+      dryRun: false,
+      result: 'internal_error',
+      warnings: ['サーバー内部エラーが発生しました。']
+    });
+  }
+
+  return ContentService
+    .createTextOutput(JSON.stringify(responseBody))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
  * Webアプリに必要な全データ（イベントマスター＋申し込み管理）を取得する
  * @returns {Object}
  */
