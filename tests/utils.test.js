@@ -19,6 +19,8 @@ let isValidDateString;
 let isValidDatetimeString;
 let isValidHttpUrl;
 let sanitizeSheetCellValue;
+let normalizeUrlForMatch;
+let extractNormalizedUrlSetKey;
 
 beforeAll(() => {
   const context = {
@@ -78,6 +80,8 @@ beforeAll(() => {
   isValidDatetimeString = context.isValidDatetimeString;
   isValidHttpUrl = context.isValidHttpUrl;
   sanitizeSheetCellValue = context.sanitizeSheetCellValue;
+  normalizeUrlForMatch = context.normalizeUrlForMatch;
+  extractNormalizedUrlSetKey = context.extractNormalizedUrlSetKey;
 });
 
 describe('共通関数.js (ユーティリティ・フォーマッター) の単体テスト', () => {
@@ -339,6 +343,27 @@ describe('共通関数.js (ユーティリティ・フォーマッター) の単
       expect(sanitizeSheetCellValue(' -cmd')).toBe('\' -cmd');
       expect(sanitizeSheetCellValue('@SUM(A1)')).toBe('\'@SUM(A1)');
       expect(sanitizeSheetCellValue('通常のイベント名')).toBe('通常のイベント名');
+    });
+  });
+
+  describe('normalizeUrlForMatch / extractNormalizedUrlSetKey', () => {
+    it('スキーム・ホストの小文字化と末尾スラッシュ除去を行うこと', () => {
+      expect(normalizeUrlForMatch('HTTPS://Example.COM/receptions/12345/')).toBe('https://example.com/receptions/12345');
+      expect(normalizeUrlForMatch('https://example.com/receptions/12345')).toBe('https://example.com/receptions/12345');
+      expect(normalizeUrlForMatch('https://example.com/')).toBe('https://example.com');
+    });
+
+    it('複数行・ラベル付き method から順序非依存・正規化済みのURL集合キーを生成すること', () => {
+      const a = 'DAY1：https://asobiticket2.asobistore.jp/receptions/111\nDAY2：https://asobiticket2.asobistore.jp/receptions/222/';
+      const b = 'DAY2：https://asobiticket2.asobistore.jp/receptions/222\r\nDAY1：https://asobiticket2.asobistore.jp/receptions/111/';
+      expect(extractNormalizedUrlSetKey(a)).toBe(extractNormalizedUrlSetKey(b));
+      expect(extractNormalizedUrlSetKey('DAY1：https://example.com/1\nDAY2：https://example.com/1')).toBe('https://example.com/1');
+    });
+
+    it('URLが含まれない場合は空文字を返すこと', () => {
+      expect(extractNormalizedUrlSetKey('')).toBe('');
+      expect(extractNormalizedUrlSetKey('ゲームのお知らせから')).toBe('');
+      expect(extractNormalizedUrlSetKey(null)).toBe('');
     });
   });
 });

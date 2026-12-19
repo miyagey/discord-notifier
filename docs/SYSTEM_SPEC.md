@@ -154,8 +154,8 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
   - 不正時は副作用なしで `validation_error` を返却。またシートへ書き込む文字列は数式インジェクション対策（先頭 `=`, `+`, `-`, `@` 等への `'` 付与）を実施。
 - **排他制御**: `dryRun: false` の場合、`LockService.getScriptLock()` により登録処理全体を直列化し、`EV-xxx` / `AP-xxx` の採番競合を防止（タイムアウト時は `lock_timeout` を返却）。
 - **重複判定（自然キー）**:
-  - **イベント**: 正規化イベント名（全角/半角・空白・記号揺れ吸収、Day1/Day2 等の数値は維持）+ `startDate` の一致を第一候補とする。同名・同日でも会場が明確に異なる場合、複数候補がある場合、または会場一致・空欄で近接日付（±3日以内または重複）の既存イベントがある場合は自動登録せず `ambiguous` と `candidateEventIds` を返却。
-  - **申込**: `eventId` + 正規化受付名 + `startDatetime` + `endDatetime` + `resultDatetime` + `payEndDatetime` + `method` の一致で重複判定（新規イベント経路のリクエスト内重複も含む）。同一受付名で日時/URL のみ異なる場合は更新候補（`update_candidate`）として `warnings` に出力し自動追加をスキップ。
+  - **イベント**: 正規化イベント名（全角/半角・空白・記号揺れ吸収、Day1/Day2 等の数値は維持）+ `startDate` の一致を第一候補とする。同名・同日でも会場が明確に異なる場合、複数候補がある場合、または会場一致・空欄で近接日付（±3日以内または重複）の既存イベントがある場合は自動登録せず `ambiguous` と `candidateEventIds` を返却。また名前が一致しなくても、会場が非空で正規化一致し、かつ開催期間が重なる既存イベントがある場合は `ambiguous` と `candidateEventIds` を返却する（`require_approval` / `dryRun` / `skip` 段階でブロック。承認後の `newEventPolicy: "create"` かつ `dryRun: false` では登録を続行し、候補IDを `candidateEventIds` と `warnings` に記録）。
+  - **申込**: `eventId` + 正規化受付名 + 全4日時 + 正規化 `method` の完全一致、または同一イベント内で `method` から抽出したURL集合（行単位抽出・順序非依存・末尾スラッシュ吸収・URLなし時は対象外）と `startDatetime` / `endDatetime` / `resultDatetime` / `payEndDatetime` が一致する場合は受付名が異なっても `duplicate` として既存IDを返却（受付名が異なる場合は `warnings` に記録。新規イベント経路のリクエスト内重複も含む）。URL集合と申込期間（開始・締切）が一致し当落発表・入金締切のみ異なる場合、または同一受付名で日時/URLが異なる場合は更新候補（`update_candidate`）として `warnings` に出力し自動追加をスキップ。
 - **ハイブリッド登録フロー (`options.newEventPolicy`)**:
   - **既存イベント一致時**: 未登録の申込のみ自動追加（`application_added`）。すべて重複時は `duplicate`。一部申込の登録失敗時は `partial_success`、全件失敗時は `internal_error`（失敗申込は `skippedApplications` に `insert_failed` として記録）。
   - **新規イベント時**:

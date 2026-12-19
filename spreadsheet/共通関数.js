@@ -358,6 +358,47 @@ function normalizeMethodForMatch(method) {
 }
 
 /**
+ * URL の重複判定用正規化（スキーム・ホストの小文字化、末尾スラッシュの除去）を行う
+ * @param {string} url - 元のURL文字列
+ * @returns {string} 正規化されたURL文字列
+ */
+function normalizeUrlForMatch(url) {
+  if (!url) return '';
+  const trimmed = String(url).trim();
+  const match = trimmed.match(/^(https?):\/\/([^/?#]+)(.*)$/i);
+  if (!match) return trimmed.replace(/\/+$/, '');
+  const scheme = match[1].toLowerCase();
+  const host = match[2].toLowerCase();
+  const rest = match[3].replace(/\/+$/, '');
+  return `${scheme}://${host}${rest}`;
+}
+
+/**
+ * 申込方法 (method) から行ごとに HTTP/HTTPS URL を抽出し、順序非依存・正規化済みのURL集合キーを生成する
+ * URL が1件も含まれない場合は空文字を返す。
+ * @param {string} method - 元の申込方法テキスト
+ * @returns {string} ソート・改行連結した正規化URL集合キー（URLなし時は ''）
+ */
+function extractNormalizedUrlSetKey(method) {
+  if (!method) return '';
+  const lines = String(method).replace(/\r\n?/g, '\n').split('\n');
+  const urlSet = new Set();
+
+  lines.forEach(line => {
+    const matches = line.match(/https?:\/\/[^\s<>"')\]」』]+/gi);
+    if (!matches) return;
+    matches.forEach(rawUrl => {
+      const cleaned = rawUrl.replace(/[、。.,;；]+$/, '');
+      const normalized = normalizeUrlForMatch(cleaned);
+      if (normalized) urlSet.add(normalized);
+    });
+  });
+
+  if (urlSet.size === 0) return '';
+  return Array.from(urlSet).sort().join('\n');
+}
+
+/**
  * 改行（\r, \n）以外の制御文字が含まれているかを判定する
  * @param {string} str - 検証する文字列
  * @returns {boolean} 禁止制御文字が含まれていれば true

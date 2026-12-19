@@ -989,4 +989,394 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       expect.objectContaining({ method: rawMethod })
     );
   });
+
+  it('イベント名が異なっても開催期間が重なり正規化会場が一致する場合、require_approval / dryRun で ambiguous と候補IDを返し登録しないこと', () => {
+    const existingEvent = {
+      id: 'EV-030',
+      brand: 'ミリオン',
+      eventName: 'ミリシタ10thLIVE',
+      startDate: '2027-05-15',
+      endDate: '2027-05-16',
+      location: 'Ｋアリーナ　横浜'
+    };
+    const payload = createSamplePayload({
+      event: {
+        brand: 'ミリオン',
+        name: 'THE IDOLM@STER MILLION LIVE! 10th Anniversary LIVE',
+        startDate: '2027-05-16',
+        endDate: '2027-05-17',
+        location: 'Kアリーナ横浜',
+        summary: ''
+      },
+      options: {
+        newEventPolicy: 'require_approval',
+        createDiscordChannel: false,
+        notify: false
+      }
+    });
+
+    const envApproval = createImportContext({ events: [existingEvent] });
+    const resApproval = envApproval.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
+    expect(resApproval.success).toBe(false);
+    expect(resApproval.result).toBe('ambiguous');
+    expect(resApproval.candidateEventIds).toEqual(['EV-030']);
+    expect(resApproval.warnings.some(w => w.includes('EV-030'))).toBe(true);
+    expect(envApproval.SheetService.insertEvent).not.toHaveBeenCalled();
+    expect(envApproval.SheetService.insertApplication).not.toHaveBeenCalled();
+
+    const envDryRun = createImportContext({ events: [existingEvent] });
+    const resDryRun = envDryRun.ImportService.handleUpsertEventApplications({
+      ...payload,
+      dryRun: true
+    }, VALID_TOKEN);
+    expect(resDryRun.success).toBe(false);
+    expect(resDryRun.result).toBe('ambiguous');
+    expect(resDryRun.candidateEventIds).toEqual(['EV-030']);
+    expect(envDryRun.SheetService.insertEvent).not.toHaveBeenCalled();
+
+    const envDryRunCreate = createImportContext({ events: [existingEvent] });
+    const resDryRunCreate = envDryRunCreate.ImportService.handleUpsertEventApplications({
+      ...payload,
+      dryRun: true,
+      options: { newEventPolicy: 'create', createDiscordChannel: false, notify: false }
+    }, VALID_TOKEN);
+    expect(resDryRunCreate.success).toBe(false);
+    expect(resDryRunCreate.result).toBe('ambiguous');
+    expect(resDryRunCreate.candidateEventIds).toEqual(['EV-030']);
+    expect(envDryRunCreate.SheetService.insertEvent).not.toHaveBeenCalled();
+  });
+
+  it('イベント名が異なり開催期間・会場が重なる既存イベントがあっても、newEventPolicy: "create" (dryRun: false) では登録でき warnings と candidateEventIds に候補が残ること', () => {
+    const env = createImportContext({
+      events: [{
+        id: 'EV-030',
+        brand: 'ミリオン',
+        eventName: 'ミリシタ10thLIVE',
+        startDate: '2027-05-15',
+        endDate: '2027-05-16',
+        location: 'Ｋアリーナ　横浜'
+      }],
+      nextEvNum: 31,
+      nextApNum: 120
+    });
+
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      event: {
+        brand: 'ミリオン',
+        name: 'THE IDOLM@STER MILLION LIVE! 10th Anniversary LIVE',
+        startDate: '2027-05-15',
+        endDate: '2027-05-16',
+        location: 'Kアリーナ横浜',
+        summary: ''
+      },
+      options: {
+        newEventPolicy: 'create',
+        createDiscordChannel: false,
+        notify: false
+      }
+    }), VALID_TOKEN);
+
+    expect(res.success).toBe(true);
+    expect(res.result).toBe('event_created');
+    expect(res.createdEvent).toBe(true);
+    expect(res.eventId).toBe('EV-031');
+    expect(res.candidateEventIds).toEqual(['EV-030']);
+    expect(res.warnings.some(w => w.includes('EV-030'))).toBe(true);
+    expect(env.SheetService.insertEvent).toHaveBeenCalledTimes(1);
+    expect(env.SheetService.insertApplication).toHaveBeenCalledTimes(1);
+  });
+
+  it('会場が空欄、会場が異なる、または開催期間が重ならない場合は「開催日＋会場」判定で ambiguous にならないこと', () => {
+    const makePayload = (location, startDate = '2027-05-15', endDate = '2027-05-15') => createSamplePayload({
+      event: {
+        brand: 'ミリオン',
+        name: '別名のライブ公演',
+        startDate,
+        endDate,
+        location,
+        summary: ''
+      },
+      options: { newEventPolicy: 'require_approval', createDiscordChannel: false, notify: false }
+    });
+
+    // 入力会場が空欄（既存会場あり）
+    const envEmptyInput = createImportContext({
+      events: [{ id: 'EV-030', eventName: 'ミリシタ10thLIVE', startDate: '2027-05-15', location: 'Kアリーナ横浜' }]
+    });
+    expect(envEmptyInput.ImportService.handleUpsertEventApplications(makePayload(''), VALID_TOKEN).result).toBe('candidate_detected');
+
+    // 両方の会場が空欄
+    const envBothEmpty = createImportContext({
+      events: [{ id: 'EV-030', eventName: 'ミリシタ10thLIVE', startDate: '2027-05-15', location: '' }]
+    });
+    expect(envBothEmpty.ImportService.handleUpsertEventApplications(makePayload(''), VALID_TOKEN).result).toBe('candidate_detected');
+
+    // 会場が異なる
+    const envDiffVenue = createImportContext({
+      events: [{ id: 'EV-030', eventName: 'ミリシタ10thLIVE', startDate: '2027-05-15', location: '幕張メッセ' }]
+    });
+    expect(envDiffVenue.ImportService.handleUpsertEventApplications(makePayload('Kアリーナ横浜'), VALID_TOKEN).result).toBe('candidate_detected');
+
+    // 同会場だが開催期間が重ならない（Day1 と Day2 を別イベント管理しているケース）
+    const envNonOverlap = createImportContext({
+      events: [{ id: 'EV-030', eventName: 'ミリシタ10thLIVE Day1', startDate: '2027-05-15', endDate: '2027-05-15', location: 'Kアリーナ横浜' }]
+    });
+    expect(envNonOverlap.ImportService.handleUpsertEventApplications(makePayload('Kアリーナ横浜', '2027-05-16', '2027-05-16'), VALID_TOKEN).result).toBe('candidate_detected');
+  });
+
+  it('同じイベントでURL集合と申込期間・当落・入金が一致し、受付名だけ違う場合は duplicate で既存IDを返し warnings に記録すること', () => {
+    const env = createImportContext({
+      events: [{
+        id: 'EV-020',
+        brand: 'シャニ',
+        eventName: 'SPARKLE SHOWDOWN',
+        startDate: '2027-03-13',
+        location: '京王アリーナTOKYO'
+      }],
+      applications: [{
+        id: 'AP-049',
+        eventId: 'EV-020',
+        applyName: '一般会員先行',
+        startDatetime: '2026-12-17 12:00',
+        endDatetime: '2027-01-24 23:59',
+        resultDatetime: '2027-02-01 13:00',
+        payEndDatetime: '2027-02-05 23:59',
+        method: 'https://asobiticket2.asobistore.jp/receptions/12345'
+      }]
+    });
+
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      event: {
+        brand: 'シャニ',
+        name: 'SPARKLE SHOWDOWN',
+        startDate: '2027-03-13',
+        location: '京王アリーナTOKYO'
+      },
+      applications: [{
+        applyName: 'アソビストア一般会員先行',
+        startDatetime: '2026-12-17 12:00',
+        endDatetime: '2027-01-24 23:59',
+        resultDatetime: '2027-02-01 13:00',
+        payEndDatetime: '2027-02-05 23:59',
+        method: 'https://asobiticket2.asobistore.jp/receptions/12345/'
+      }]
+    }), VALID_TOKEN);
+
+    expect(res.success).toBe(true);
+    expect(res.result).toBe('duplicate');
+    expect(res.addedApplicationIds).toEqual([]);
+    expect(res.skippedApplications).toHaveLength(1);
+    expect(res.skippedApplications[0]).toEqual({
+      applyName: 'アソビストア一般会員先行',
+      reason: 'duplicate',
+      existingId: 'AP-049'
+    });
+    expect(res.warnings.some(w => w.includes('AP-049') && w.includes('一般会員先行') && w.includes('受付名が異なる'))).toBe(true);
+    expect(env.SheetService.insertApplication).not.toHaveBeenCalled();
+  });
+
+  it('method が複数行・ラベル付きで、行の順序が入れ替わっていても同じURL集合なら duplicate になること', () => {
+    const env = createImportContext({
+      events: [{
+        id: 'EV-020',
+        brand: 'シャニ',
+        eventName: 'SPARKLE SHOWDOWN',
+        startDate: '2027-03-13',
+        location: '京王アリーナTOKYO'
+      }],
+      applications: [{
+        id: 'AP-055',
+        eventId: 'EV-020',
+        applyName: '公式先行',
+        startDatetime: '2026-12-17 12:00',
+        endDatetime: '2027-01-24 23:59',
+        resultDatetime: '2027-02-01 13:00',
+        payEndDatetime: '2027-02-05 23:59',
+        method: 'DAY1：https://asobiticket2.asobistore.jp/receptions/111\nDAY2：https://asobiticket2.asobistore.jp/receptions/222'
+      }]
+    });
+
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      event: {
+        brand: 'シャニ',
+        name: 'SPARKLE SHOWDOWN',
+        startDate: '2027-03-13',
+        location: '京王アリーナTOKYO'
+      },
+      applications: [{
+        applyName: 'アソビストア公式先行',
+        startDatetime: '2026-12-17 12:00',
+        endDatetime: '2027-01-24 23:59',
+        resultDatetime: '2027-02-01 13:00',
+        payEndDatetime: '2027-02-05 23:59',
+        method: 'DAY2：https://asobiticket2.asobistore.jp/receptions/222/\nDAY1：https://asobiticket2.asobistore.jp/receptions/111/'
+      }]
+    }), VALID_TOKEN);
+
+    expect(res.success).toBe(true);
+    expect(res.result).toBe('duplicate');
+    expect(res.addedApplicationIds).toEqual([]);
+    expect(res.skippedApplications[0]).toEqual({
+      applyName: 'アソビストア公式先行',
+      reason: 'duplicate',
+      existingId: 'AP-055'
+    });
+    expect(res.warnings.some(w => w.includes('AP-055') && w.includes('公式先行'))).toBe(true);
+    expect(env.SheetService.insertApplication).not.toHaveBeenCalled();
+  });
+
+  it('URL集合と申込期間は一致するが当落発表・入金締切だけが違う場合、追加されず更新候補として warnings に出ること', () => {
+    const env = createImportContext({
+      events: [{
+        id: 'EV-020',
+        brand: 'シャニ',
+        eventName: 'SPARKLE SHOWDOWN',
+        startDate: '2027-03-13',
+        location: '京王アリーナTOKYO'
+      }],
+      applications: [{
+        id: 'AP-049',
+        eventId: 'EV-020',
+        applyName: '一般会員先行',
+        startDatetime: '2026-12-17 12:00',
+        endDatetime: '2027-01-24 23:59',
+        resultDatetime: '2027-02-01 13:00',
+        payEndDatetime: '2027-02-05 23:59',
+        method: 'https://asobiticket2.asobistore.jp/receptions/12345'
+      }]
+    });
+
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      event: {
+        brand: 'シャニ',
+        name: 'SPARKLE SHOWDOWN',
+        startDate: '2027-03-13',
+        location: '京王アリーナTOKYO'
+      },
+      applications: [{
+        applyName: 'アソビストア一般会員先行',
+        startDatetime: '2026-12-17 12:00',
+        endDatetime: '2027-01-24 23:59',
+        resultDatetime: '2027-02-02 13:00',
+        payEndDatetime: '2027-02-06 23:59',
+        method: 'https://asobiticket2.asobistore.jp/receptions/12345'
+      }]
+    }), VALID_TOKEN);
+
+    expect(res.success).toBe(true);
+    expect(res.result).toBe('duplicate');
+    expect(res.addedApplicationIds).toEqual([]);
+    expect(res.skippedApplications[0]).toEqual({
+      applyName: 'アソビストア一般会員先行',
+      reason: 'update_candidate',
+      existingId: 'AP-049'
+    });
+    expect(res.warnings.some(w => w.includes('AP-049') && w.includes('更新候補'))).toBe(true);
+    expect(env.SheetService.insertApplication).not.toHaveBeenCalled();
+  });
+
+  it('method に URL が含まれない申込同士は、URL＋期間判定で duplicate にならないこと', () => {
+    const env = createImportContext({
+      events: [{
+        id: 'EV-020',
+        brand: 'シャニ',
+        eventName: 'SPARKLE SHOWDOWN',
+        startDate: '2027-03-13',
+        location: '京王アリーナTOKYO'
+      }],
+      applications: [
+        {
+          id: 'AP-060',
+          eventId: 'EV-020',
+          applyName: '既存空欄受付',
+          startDatetime: '2026-12-17 12:00',
+          endDatetime: '2027-01-24 23:59',
+          resultDatetime: '2027-02-01 13:00',
+          payEndDatetime: '2027-02-05 23:59',
+          method: ''
+        },
+        {
+          id: 'AP-061',
+          eventId: 'EV-020',
+          applyName: '既存テキスト受付',
+          startDatetime: '2026-12-17 12:00',
+          endDatetime: '2027-01-24 23:59',
+          resultDatetime: '2027-02-01 13:00',
+          payEndDatetime: '2027-02-05 23:59',
+          method: 'ゲームのお知らせから'
+        }
+      ],
+      nextApNum: 62
+    });
+
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      event: {
+        brand: 'シャニ',
+        name: 'SPARKLE SHOWDOWN',
+        startDate: '2027-03-13',
+        location: '京王アリーナTOKYO'
+      },
+      applications: [
+        {
+          applyName: '新規空欄受付',
+          startDatetime: '2026-12-17 12:00',
+          endDatetime: '2027-01-24 23:59',
+          resultDatetime: '2027-02-01 13:00',
+          payEndDatetime: '2027-02-05 23:59',
+          method: ''
+        },
+        {
+          applyName: '新規テキスト受付',
+          startDatetime: '2026-12-17 12:00',
+          endDatetime: '2027-01-24 23:59',
+          resultDatetime: '2027-02-01 13:00',
+          payEndDatetime: '2027-02-05 23:59',
+          method: 'ゲームのお知らせから'
+        }
+      ]
+    }), VALID_TOKEN);
+
+    expect(res.success).toBe(true);
+    expect(res.result).toBe('application_added');
+    expect(res.addedApplicationIds).toEqual(['AP-062', 'AP-063']);
+    expect(res.skippedApplications).toEqual([]);
+    expect(env.SheetService.insertApplication).toHaveBeenCalledTimes(2);
+  });
+
+  it('同一リクエスト内で受付名が異なっても同じURL集合＋申込期間の申込は重複防止されること', () => {
+    const env = createImportContext({
+      nextEvNum: 70,
+      nextApNum: 130
+    });
+
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      applications: [
+        {
+          applyName: '一般会員先行',
+          startDatetime: '2026-12-17 12:00',
+          endDatetime: '2027-01-24 23:59',
+          resultDatetime: '2027-02-01 13:00',
+          payEndDatetime: '2027-02-05 23:59',
+          method: 'DAY1：https://example.com/1\nDAY2：https://example.com/2'
+        },
+        {
+          applyName: 'アソビストア一般会員先行',
+          startDatetime: '2026-12-17 12:00',
+          endDatetime: '2027-01-24 23:59',
+          resultDatetime: '2027-02-01 13:00',
+          payEndDatetime: '2027-02-05 23:59',
+          method: 'DAY2：https://example.com/2/\nDAY1：https://example.com/1/'
+        }
+      ],
+      options: { newEventPolicy: 'create', createDiscordChannel: false, notify: false }
+    }), VALID_TOKEN);
+
+    expect(res.success).toBe(true);
+    expect(res.result).toBe('event_created');
+    expect(res.addedApplicationIds).toEqual(['AP-130']);
+    expect(res.skippedApplications).toEqual([
+      { applyName: 'アソビストア一般会員先行', reason: 'duplicate_in_request', existingId: null }
+    ]);
+    expect(res.warnings.some(w => w.includes('一般会員先行') && w.includes('受付名が異なる'))).toBe(true);
+  });
 });
