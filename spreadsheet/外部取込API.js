@@ -106,15 +106,28 @@ const ImportService = {
 
     if (matchResult.status === 'ambiguous') {
       const candidateEventIds = matchResult.candidates.map(ev => ev.id).filter(Boolean);
+      const reason = matchResult.reason ||
+        `既存イベントの候補が複数または曖昧なため自動判定できませんでした (${candidateEventIds.join(', ')})。`;
+
+      // 開催期間＋会場一致による ambiguous は、承認後の本実行 (newEventPolicy: "create" かつ dryRun: false) のみ続行を許可する
+      const canProceedWithCreate =
+        matchResult.matchType === 'date_location_overlap' &&
+        req.options.newEventPolicy === 'create' &&
+        !req.dryRun;
+
+      if (canProceedWithCreate) {
+        return this.handleNewEvent(req, {
+          candidateEventIds: candidateEventIds,
+          initialWarnings: [`${reason} newEventPolicy="create" のため新規登録を続行しました。`]
+        });
+      }
+
       return this.buildResponse({
         success: false,
         dryRun: req.dryRun,
         result: 'ambiguous',
         candidateEventIds: candidateEventIds,
-        warnings: [
-          matchResult.reason ||
-          `既存イベントの候補が複数または曖昧なため自動判定できませんでした (${candidateEventIds.join(', ')})。`
-        ]
+        warnings: [reason]
       });
     }
 
@@ -200,9 +213,10 @@ const ImportService = {
   /**
    * 新規イベント時の処理（ポリシー分岐）
    * @param {UpsertEventApplicationsRequest} req
+   * @param {{ candidateEventIds?: string[], initialWarnings?: string[] }} [context]
    * @returns {UpsertEventApplicationsResponse}
    */
-  handleNewEvent(req) {
+  handleNewEvent(req, context) {
     const policy = req.options.newEventPolicy;
 
     if (policy === 'require_approval') {
@@ -238,7 +252,7 @@ const ImportService = {
       });
     }
 
-    return this.registerNewEventAndApplications(req);
+    return this.registerNewEventAndApplications(req, context);
   },
 
   // ==================================================
@@ -249,10 +263,12 @@ const ImportService = {
    * 新規イベントと申込一式を登録する
    * 二重化防止のため、シート書き込みを先に行い、成功後にカレンダー・Discord連携を行う。
    * @param {UpsertEventApplicationsRequest} req
+   * @param {{ candidateEventIds?: string[], initialWarnings?: string[] }} [context]
    * @returns {UpsertEventApplicationsResponse}
    */
-  registerNewEventAndApplications(req) {
-    const warnings = [];
+  registerNewEventAndApplications(req, context) {
+    const candidateEventIds = (context && Array.isArray(context.candidateEventIds)) ? context.candidateEventIds : [];
+    const warnings = (context && Array.isArray(context.initialWarnings)) ? context.initialWarnings.slice() : [];
     const sanitizedEventDto = {
       brand: sanitizeSheetCellValue(req.event.brand),
       eventName: sanitizeSheetCellValue(req.event.name),
@@ -275,6 +291,7 @@ const ImportService = {
         result: 'internal_error',
         eventId: null,
         createdEvent: false,
+        candidateEventIds: candidateEventIds,
         warnings: warnings
       });
     }
@@ -353,6 +370,7 @@ const ImportService = {
       result: result,
       eventId: eventId,
       createdEvent: true,
+      candidateEventIds: candidateEventIds,
       addedApplicationIds: addedIds,
       skippedApplications: classified.skippedApplications,
       warnings: warnings
@@ -429,7 +447,7 @@ const ImportService = {
    * 既存イベントとの一致判定を行う
    * @param {ImportEventInput} inputEvent
    * @param {EventDto[]} existingEvents
-   * @returns {{ status: 'matched'|'ambiguous'|'none', event?: EventDto, candidates?: EventDto[], reason?: string }}
+   * @returns {{ status: 'matched'|'ambiguous'|'none', event?: EventDto, candidates?: EventDto[], matchType?: 'name_date'|'name_near_date'|'date_location_overlap', reason?: string }}
    */
   matchExistingEvent(inputEvent, existingEvents) {
     const normInputName = normalizeEventMatchText(inputEvent.name);
@@ -463,6 +481,7 @@ const ImportService = {
       return {
         status: 'ambiguous',
         candidates: allCandidates,
+        matchType: 'name_date',
         reason: locationConflicts.length > 0
           ? `同名・同日ですが会場が異なる既存イベントが見つかりました (${allCandidates.map(e => e.id).join(', ')})。`
           : undefined
@@ -483,8 +502,27 @@ const ImportService = {
       return {
         status: 'ambiguous',
         candidates: nearMatches,
+        matchType: 'name_near_date',
         reason: `同名で開催日が近い既存イベントが見つかりました (${nearMatches.map(e => e.id).join(', ')})。`
       };
+    }
+
+    // 第三候補: 名前は一致しないが、開催期間が重なり、かつ正規化した会場が一致する既存イベント（会場空欄時は対象外）
+    if (normInputLocation) {
+      const overlapLocationMatches = existingEvents.filter(ev => {
+        const normEvLocation = normalizeEventMatchText(ev.location);
+        if (!normEvLocation || normEvLocation !== normInputLocation) return false;
+        return this.isOverlappingDate(ev.startDate, ev.endDate, inputEvent.startDate, inputEvent.endDate);
+      });
+
+      if (overlapLocationMatches.length > 0) {
+        return {
+          status: 'ambiguous',
+          candidates: overlapLocationMatches,
+          matchType: 'date_location_overlap',
+          reason: `イベント名は異なりますが、開催期間が重なり会場が一致する既存イベントが見つかりました (${overlapLocationMatches.map(e => e.id).join(', ')})。`
+        };
+      }
     }
 
     return { status: 'none' };
@@ -502,20 +540,30 @@ const ImportService = {
     const skippedApplications = [];
     const warnings = [];
     const seenKeys = new Set();
+    const seenUrlPeriodMap = new Map();
 
     for (let i = 0; i < inputApps.length; i++) {
       const app = inputApps[i];
       const normApplyName = normalizeEventMatchText(app.applyName);
       const normMethod = normalizeMethodForMatch(app.method);
+      const urlSetKey = extractNormalizedUrlSetKey(app.method);
+      const startDt = String(app.startDatetime || '').trim();
+      const endDt = String(app.endDatetime || '').trim();
+      const resultDt = String(app.resultDatetime || '').trim();
+      const payEndDt = String(app.payEndDatetime || '').trim();
+      const hasPeriod = Boolean(startDt && endDt);
+      const urlPeriodKey = (urlSetKey && hasPeriod)
+        ? [eventId || '', startDt, endDt, urlSetKey].join('|')
+        : '';
 
       // リクエスト内の重複も防止
       const reqKey = [
         eventId || '',
         normApplyName,
-        app.startDatetime || '',
-        app.endDatetime || '',
-        app.resultDatetime || '',
-        app.payEndDatetime || '',
+        startDt,
+        endDt,
+        resultDt,
+        payEndDt,
         normMethod
       ].join('|');
 
@@ -528,12 +576,41 @@ const ImportService = {
         continue;
       }
 
+      if (urlPeriodKey && seenUrlPeriodMap.has(urlPeriodKey)) {
+        const prev = seenUrlPeriodMap.get(urlPeriodKey);
+        const sameDates = prev.resultDt === resultDt && prev.payEndDt === payEndDt;
+        const sameName = normalizeEventMatchText(prev.applyName) === normApplyName;
+        if (sameDates) {
+          skippedApplications.push({
+            applyName: app.applyName,
+            reason: 'duplicate_in_request',
+            existingId: null
+          });
+          if (!sameName) {
+            warnings.push(
+              `申込「${app.applyName}」は同一リクエスト内の「${prev.applyName}」とURLおよび申込期間が一致していますが、受付名が異なるため重複としてスキップしました。`
+            );
+          }
+        } else {
+          skippedApplications.push({
+            applyName: app.applyName,
+            reason: 'update_candidate',
+            existingId: null
+          });
+          warnings.push(
+            `受付「${app.applyName}」は同一リクエスト内の「${prev.applyName}」と申込URLおよび申込期間が一致しますが、当落発表日時または入金締切日時が異なります（更新候補のため自動追加をスキップしました）。`
+          );
+        }
+        continue;
+      }
+
+      // 1. 完全一致（正規化受付名 + 全日時 + 正規化method）
       const exactMatch = existingApps.find(ex =>
         normalizeEventMatchText(ex.applyName) === normApplyName &&
-        (ex.startDatetime || '') === (app.startDatetime || '') &&
-        (ex.endDatetime || '') === (app.endDatetime || '') &&
-        (ex.resultDatetime || '') === (app.resultDatetime || '') &&
-        (ex.payEndDatetime || '') === (app.payEndDatetime || '') &&
+        String(ex.startDatetime || '').trim() === startDt &&
+        String(ex.endDatetime || '').trim() === endDt &&
+        String(ex.resultDatetime || '').trim() === resultDt &&
+        String(ex.payEndDatetime || '').trim() === payEndDt &&
         normalizeMethodForMatch(ex.method) === normMethod
       );
 
@@ -544,10 +621,56 @@ const ImportService = {
           existingId: exactMatch.id
         });
         seenKeys.add(reqKey);
+        if (urlPeriodKey) seenUrlPeriodMap.set(urlPeriodKey, { applyName: app.applyName, resultDt, payEndDt });
         continue;
       }
 
-      // 同一イベント・同一受付名だが日時またはURLが異なる場合（締切延長・当落/入金変更等の更新候補）
+      // 2. URL集合 + 申込期間（開始日時・締切日時）一致（URLなし時は対象外）
+      const urlPeriodMatches = (urlSetKey && hasPeriod)
+        ? existingApps.filter(ex =>
+            extractNormalizedUrlSetKey(ex.method) === urlSetKey &&
+            String(ex.startDatetime || '').trim() === startDt &&
+            String(ex.endDatetime || '').trim() === endDt
+          )
+        : [];
+
+      if (urlPeriodMatches.length > 0) {
+        const fullDateMatch = urlPeriodMatches.find(ex =>
+          String(ex.resultDatetime || '').trim() === resultDt &&
+          String(ex.payEndDatetime || '').trim() === payEndDt
+        );
+        const matchedApp = fullDateMatch || urlPeriodMatches[0];
+        const sameName = normalizeEventMatchText(matchedApp.applyName) === normApplyName;
+
+        if (fullDateMatch) {
+          skippedApplications.push({
+            applyName: app.applyName,
+            reason: 'duplicate',
+            existingId: matchedApp.id
+          });
+          if (!sameName) {
+            warnings.push(
+              `申込「${app.applyName}」は既存申込 (${matchedApp.id}「${matchedApp.applyName}」) とURLおよび申込期間・当落・入金締切が一致していますが、受付名が異なるため重複としてスキップしました。`
+            );
+          }
+          seenKeys.add(reqKey);
+          seenUrlPeriodMap.set(urlPeriodKey, { applyName: app.applyName, resultDt, payEndDt });
+          continue;
+        }
+
+        const nameNote = sameName ? '' : `（既存受付名「${matchedApp.applyName}」と受付名が異なります）`;
+        skippedApplications.push({
+          applyName: app.applyName,
+          reason: 'update_candidate',
+          existingId: matchedApp.id
+        });
+        warnings.push(
+          `受付「${app.applyName}」は既存申込 (${matchedApp.id}) と申込URLおよび申込期間が一致しますが、当落発表日時または入金締切日時が異なります${nameNote}（更新候補のため自動追加をスキップしました）。`
+        );
+        continue;
+      }
+
+      // 3. 同一イベント・同一受付名だが日時またはURLが異なる場合（締切延長・当落/入金変更等の更新候補）
       const sameNameMatch = existingApps.find(ex =>
         normalizeEventMatchText(ex.applyName) === normApplyName
       );
@@ -565,6 +688,7 @@ const ImportService = {
       }
 
       seenKeys.add(reqKey);
+      if (urlPeriodKey) seenUrlPeriodMap.set(urlPeriodKey, { applyName: app.applyName, resultDt, payEndDt });
       toAdd.push(app);
     }
 
@@ -818,6 +942,22 @@ const ImportService = {
   },
 
   /**
+   * 2つの日付範囲が重複しているか判定する
+   * @param {string} startA - yyyy-MM-dd
+   * @param {string} endA - yyyy-MM-dd
+   * @param {string} startB - yyyy-MM-dd
+   * @param {string} endB - yyyy-MM-dd
+   * @returns {boolean}
+   */
+  isOverlappingDate(startA, endA, startB, endB) {
+    if (!isValidDateString(startA) || !isValidDateString(startB)) return false;
+    const effEndA = isValidDateString(endA) ? endA : startA;
+    const effEndB = isValidDateString(endB) ? endB : startB;
+
+    return startA <= effEndB && startB <= effEndA;
+  },
+
+  /**
    * 2つの日付範囲が近接または重複しているか判定する
    * @param {string} startA - yyyy-MM-dd
    * @param {string} endA - yyyy-MM-dd
@@ -827,10 +967,7 @@ const ImportService = {
    */
   isNearOrOverlappingDate(startA, endA, startB, endB) {
     if (!isValidDateString(startA) || !isValidDateString(startB)) return false;
-    const effEndA = isValidDateString(endA) ? endA : startA;
-    const effEndB = isValidDateString(endB) ? endB : startB;
-
-    if (startA <= effEndB && startB <= effEndA) return true;
+    if (this.isOverlappingDate(startA, endA, startB, endB)) return true;
 
     const msPerDay = 86400000;
     const diffMs = Math.abs(new Date(`${startA}T00:00:00Z`).getTime() - new Date(`${startB}T00:00:00Z`).getTime());

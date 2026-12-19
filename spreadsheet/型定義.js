@@ -105,7 +105,7 @@
  * @property {string|null} eventId - 一致または作成されたイベントID (EV-xxx)
  * @property {boolean} createdEvent - イベントを実際に新規作成したかどうか（dryRun時は常に false）
  * @property {boolean} wouldCreateEvent - dryRun: true 時に新規イベントを作成する予定かどうか
- * @property {string[]} candidateEventIds - ambiguous 時に一致候補となったイベントID一覧
+ * @property {string[]} candidateEventIds - ambiguous 時（および開催期間＋会場一致候補ありで newEventPolicy="create" 続行時）に一致候補となったイベントID一覧
  * @property {string[]} addedApplicationIds - 新規追加された申込ID一覧 (AP-xxx)
  * @property {Array<Object>} skippedApplications - 重複・更新候補・登録失敗でスキップされた申込情報一覧
  * @property {string[]} warnings - 警告・エラーメッセージ一覧
