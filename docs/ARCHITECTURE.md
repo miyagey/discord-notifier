@@ -39,20 +39,24 @@ flowchart TD
         Discord["Discord (Webhook / Bot REST API)"]
     end
 
-    Batch -->|"データ取得・更新要求"| EventRepository / ApplicationRepository
+    Batch -->|"データ取得・更新要求"| EventRepository
+    Batch -->|"データ取得・更新要求"| ApplicationRepository
     Batch -->|"予定同期・取得要求"| CalendarClient
     Batch -->|"DTO通知要求"| DiscordClient
 
-    WebApp -->|"参照・申込更新"| EventRepository / ApplicationRepository
+    WebApp -->|"参照・申込更新"| EventRepository
+    WebApp -->|"参照・申込更新"| ApplicationRepository
     WebApp -->|"登録・更新フロー委譲"| EventReg
     WebApp -->|"外部取込 (doPost)"| ImportService
 
     ImportService -->|"登録フロー委譲"| EventReg
-    ImportService -->|"既存データ参照"| EventRepository / ApplicationRepository
+    ImportService -->|"既存データ参照"| EventRepository
+    ImportService -->|"既存データ参照"| ApplicationRepository
     ImportService -->|"重複照合・正規化"| EventMatch
     ImportService -->|"オプション検証・解決"| DomainRules
 
-    EventReg -->|"データ登録・更新・ID書き戻し"| EventRepository / ApplicationRepository
+    EventReg -->|"データ登録・更新・ID書き戻し"| EventRepository
+    EventReg -->|"データ登録・更新・ID書き戻し"| ApplicationRepository
     EventReg -->|"予定登録・更新同期"| CalendarClient
     EventReg -->|"チャンネル作成・通知"| DiscordClient
     EventReg -->|"チャンネルオプション検証・解決"| DomainRules
