@@ -10,7 +10,7 @@
  */
 function doGet(e) {
   try {
-    const template = HtmlService.createTemplateFromFile('index');
+    const template = HtmlService.createTemplateFromFile('interface/index');
     template.initialData = JSON.stringify(getAppData());
 
     return template.evaluate()
@@ -74,8 +74,8 @@ function doPost(e) {
  */
 function getAppData() {
   try {
-    const events = SheetService.fetchEvents();
-    const applications = SheetService.fetchApplications(null, events);
+    const events = EventRepository.fetchEvents();
+    const applications = ApplicationRepository.fetchApplications(null, events);
 
     const brandSet = new Set();
     events.forEach(ev => { if (ev.brand) brandSet.add(ev.brand); });
@@ -197,7 +197,7 @@ function updateApplication(data) {
     if (!data || !data.id) {
       throw new Error('申し込みIDが指定されていません。');
     }
-    SheetService.updateApplicationRow(data);
+    ApplicationRepository.updateApplicationRow(data);
     return { success: true };
   } catch (error) {
     logError('updateApplication', error);

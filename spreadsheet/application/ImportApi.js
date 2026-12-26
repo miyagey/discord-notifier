@@ -110,7 +110,7 @@ const ImportService = {
    * @returns {UpsertEventApplicationsResponse}
    */
   executeUpsert(req) {
-    const existingEvents = SheetService.fetchEvents();
+    const existingEvents = EventRepository.fetchEvents();
     const shareResolution = resolveSharedDiscordChannel(req.options.discordChannel, existingEvents);
     if (!shareResolution.valid) {
       return this.buildResponse({
@@ -166,7 +166,7 @@ const ImportService = {
    * @returns {UpsertEventApplicationsResponse}
    */
   handleMatchedEvent(req, matchedEvent, existingEvents) {
-    const allApps = SheetService.fetchApplications(null, existingEvents);
+    const allApps = ApplicationRepository.fetchApplications(null, existingEvents);
     const eventApps = allApps.filter(ap => ap.eventId === matchedEvent.id);
 
     const { toAdd, skippedApplications, warnings } = classifyApplications(

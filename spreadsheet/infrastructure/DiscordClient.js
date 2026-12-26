@@ -1,13 +1,13 @@
 // ==================================================
 // 【Discord操作】
 // Discord への Webhook 送信・Bot REST API クライアント・チャンネル作成
-// （Embed 整形およびリマインド設定は Discord通知整形.js に分離）
+// （Embed 整形およびリマインド設定は DiscordFormatter.js に分離）
 // ==================================================
 
 /**
  * Discord通知サービスオブジェクト
  */
-const DiscordService = {
+const DiscordClient = {
 
   // ==================================================
   // 1. 公開通知 API（オーケストレーション層から呼び出されるメインメソッド群）
@@ -345,7 +345,7 @@ const DiscordService = {
 
       Logger.log("--- Discordへのメッセージ送信を正常終了 ---");
     } catch (e) {
-      logError("DiscordService.sendNotification", e);
+      logError("DiscordClient.sendNotification", e);
       throw e;
     }
   },

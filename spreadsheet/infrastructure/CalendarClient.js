@@ -6,7 +6,7 @@
 /**
  * カレンダーサービスオブジェクト
  */
-const CalendarService = {
+const CalendarClient = {
 
   /**
    * 終日イベントを Google カレンダーに登録する
@@ -62,7 +62,7 @@ const CalendarService = {
       }
       return { status: 'recreated', calendarEventId: newCalId };
     } catch (err) {
-      logError('CalendarService.syncUpdatedEvent', err);
+      logError('CalendarClient.syncUpdatedEvent', err);
       return { status: 'failed', calendarEventId: null };
     }
   },
@@ -174,7 +174,7 @@ const CalendarService = {
         Logger.log(`タイトル更新: "${currentTitle}" -> "${newTitle}" (ID: ${calId})`);
         Utilities.sleep(100);
       } catch (err) {
-        logError(`CalendarService.appendSystemSuffixToExistingEvents (${calId})`, err);
+        logError(`CalendarClient.appendSystemSuffixToExistingEvents (${calId})`, err);
         summary.notFound++;
       }
     }

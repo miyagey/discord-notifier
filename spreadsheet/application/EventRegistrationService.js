@@ -31,7 +31,7 @@ const EventRegistrationService = {
     let resolvedSharedChannelId = sharedChannelId ? String(sharedChannelId).trim() : null;
 
     if (discordChannelOpt.mode === 'share' && !resolvedSharedChannelId) {
-      const existingEvents = SheetService.fetchEvents();
+      const existingEvents = EventRepository.fetchEvents();
       const shareResolution = resolveSharedDiscordChannel(discordChannelOpt, existingEvents);
       if (!shareResolution.valid) {
         return {
@@ -59,7 +59,7 @@ const EventRegistrationService = {
     // 1. イベントマスターシートへ先に挿入（失敗時に外部予定・チャンネルを残さない）
     let eventId = null;
     try {
-      eventId = SheetService.insertEvent(sheetEventDto, '');
+      eventId = EventRepository.insertEvent(sheetEventDto, '');
     } catch (sheetErr) {
       logError('EventRegistrationService.registerEvent.insertEvent', sheetErr);
       warnings.push(`シートへのイベント書き込みが失敗しました: ${sheetErr.message}`);
@@ -78,17 +78,17 @@ const EventRegistrationService = {
     // 2. Google カレンダー同期 & ID書き戻し & カレンダー通知
     let calendarEventId = null;
     try {
-      const calId = CalendarService.createAllDayEvent(createdEvent);
+      const calId = CalendarClient.createAllDayEvent(createdEvent);
       if (!calId) {
         warnings.push(`Google カレンダーへの予定登録がスキップまたは失敗しました (${eventId})。`);
       } else {
         calendarEventId = calId;
-        const updatedCal = SheetService.updateCalendarEventId(eventId, calId);
+        const updatedCal = EventRepository.updateCalendarEventId(eventId, calId);
         if (!updatedCal) {
           warnings.push(`Google カレンダー予定 (${calId}) のシート書き戻しに失敗しました (${eventId})。`);
         }
         if (notify) {
-          DiscordService.notifyNewCalendarEvent([createdEvent]);
+          DiscordClient.notifyNewCalendarEvent([createdEvent]);
         }
       }
     } catch (calErr) {
@@ -104,7 +104,7 @@ const EventRegistrationService = {
       let createdChannelId = null;
       let createFailed = false;
       try {
-        createdChannelId = DiscordService.createEventChannel(createdEvent);
+        createdChannelId = DiscordClient.createEventChannel(createdEvent);
       } catch (chErr) {
         createFailed = true;
         logError('EventRegistrationService.registerEvent.createEventChannel', chErr);
@@ -117,7 +117,7 @@ const EventRegistrationService = {
         discordChannelId = createdChannelId;
         createdEvent.discordChannelId = createdChannelId;
         try {
-          const updatedCh = SheetService.updateDiscordChannelId(eventId, createdChannelId);
+          const updatedCh = EventRepository.updateDiscordChannelId(eventId, createdChannelId);
           if (!updatedCh) {
             warnings.push(`Discord チャンネル (${createdChannelId}) のシート書き戻しに失敗しました (${eventId})。`);
           }
@@ -149,11 +149,11 @@ const EventRegistrationService = {
     let savedCalendarEventId = '';
 
     try {
-      const existingEvents = SheetService.fetchEvents();
+      const existingEvents = EventRepository.fetchEvents();
       const existingEvent = existingEvents.find(ev => String(ev.id || '').trim() === String(event.id).trim());
       savedCalendarEventId = existingEvent ? (existingEvent.calendarEventId || '') : '';
 
-      SheetService.updateEventRow(event);
+      EventRepository.updateEventRow(event);
     } catch (sheetErr) {
       logError('EventRegistrationService.updateEvent.updateEventRow', sheetErr);
       warnings.push(sheetErr.message);
@@ -169,7 +169,7 @@ const EventRegistrationService = {
     let calendarSync = 'failed';
     let calendarEventId = null;
     try {
-      const syncResult = CalendarService.syncUpdatedEvent({
+      const syncResult = CalendarClient.syncUpdatedEvent({
         ...event,
         calendarEventId: savedCalendarEventId
       });
@@ -177,7 +177,7 @@ const EventRegistrationService = {
       calendarEventId = (syncResult && syncResult.calendarEventId) ? syncResult.calendarEventId : null;
 
       if (calendarSync === 'recreated' && calendarEventId) {
-        const written = SheetService.updateCalendarEventId(event.id, calendarEventId);
+        const written = EventRepository.updateCalendarEventId(event.id, calendarEventId);
         if (!written) {
           logError('EventRegistrationService.updateEvent.updateCalendarEventId', new Error(`カレンダーID書き戻し失敗 (${event.id})`));
           warnings.push(`Google カレンダー予定 (${calendarEventId}) のシート書き戻しに失敗しました (${event.id})。`);
@@ -215,12 +215,12 @@ const EventRegistrationService = {
     const registeredEvents = [];
 
     for (const ev of unregisteredEvents) {
-      const calId = CalendarService.createAllDayEvent(ev);
+      const calId = CalendarClient.createAllDayEvent(ev);
 
       if (calId) {
         const registeredEvent = { ...ev, calendarEventId: calId };
         try {
-          SheetService.updateMasterCalendarId(ev.rowIndex, calId);
+          EventRepository.updateMasterCalendarId(ev.rowIndex, calId);
         } catch (writeBackErr) {
           const label = ev.eventName || ev.id || `row:${ev.rowIndex}`;
           logError('EventRegistrationService.syncUnregisteredCalendarEvents.updateMasterCalendarId', writeBackErr);
@@ -232,7 +232,7 @@ const EventRegistrationService = {
 
     if (registeredEvents.length > 0) {
       try {
-        DiscordService.notifyNewCalendarEvent(registeredEvents);
+        DiscordClient.notifyNewCalendarEvent(registeredEvents);
         Logger.log(`Discordへ ${registeredEvents.length} 件のカレンダー登録完了通知を送信しました。`);
       } catch (notifyErr) {
         logError('EventRegistrationService.syncUnregisteredCalendarEvents.notifyNewCalendarEvent', notifyErr);
@@ -285,7 +285,7 @@ const EventRegistrationService = {
 
     let applyId = null;
     try {
-      applyId = SheetService.insertApplication(sheetAppDto);
+      applyId = ApplicationRepository.insertApplication(sheetAppDto);
     } catch (insertErr) {
       logError('EventRegistrationService.registerApplication.insertApplication', insertErr);
       warnings.push(`申込「${baseAppDto.applyName}」の登録に失敗しました: ${insertErr.message}`);
@@ -299,7 +299,7 @@ const EventRegistrationService = {
 
     if (notify) {
       try {
-        DiscordService.notifyNewApplication(baseAppDto);
+        DiscordClient.notifyNewApplication(baseAppDto);
       } catch (notifyErr) {
         logError('EventRegistrationService.registerApplication.notifyDiscord', notifyErr);
         warnings.push(`申込「${baseAppDto.applyName}」(${applyId}) 登録後の Discord 通知に失敗しました: ${notifyErr.message}`);

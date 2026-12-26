@@ -10,7 +10,7 @@ function createImportContext(options = {}) {
   const logs = [];
   const lockCalls = { waitLock: 0, releaseLock: 0 };
 
-  const SheetService = {
+  const sheetMock = {
     fetchEvents: vi.fn(() => eventsStore.map(ev => ({ ...ev }))),
     fetchApplications: vi.fn((_sheet, evs) => appsStore.map(ap => ({ ...ap }))),
     insertEvent: vi.fn((data, calId) => {
@@ -83,7 +83,7 @@ function createImportContext(options = {}) {
     })
   };
 
-  const CalendarService = {
+  const CalendarClient = {
     createAllDayEvent: vi.fn((data) => {
       if (options.failCalendar) {
         throw new Error('Calendar error');
@@ -107,7 +107,7 @@ function createImportContext(options = {}) {
     })
   };
 
-  const DiscordService = {
+  const DiscordClient = {
     notifyNewCalendarEvent: vi.fn(),
     createEventChannel: vi.fn((data) => {
       if (options.failDiscordChannel) {
@@ -165,9 +165,10 @@ function createImportContext(options = {}) {
   const context = {
     IMPORT_API_TOKEN: options.token !== undefined ? options.token : 'secret-token-123',
     PropertiesService,
-    SheetService,
-    CalendarService,
-    DiscordService,
+    EventRepository: sheetMock,
+    ApplicationRepository: sheetMock,
+    CalendarClient,
+    DiscordClient,
     LockService,
     ContentService,
     Logger: {
@@ -190,7 +191,7 @@ function createImportContext(options = {}) {
 
   const ImportService = loadGasScripts(
     context,
-    ['イベント登録サービス.js', '外部取込API.js', 'Webアプリ.js'],
+    ['application/EventRegistrationService.js', 'application/ImportApi.js', 'interface/WebApp.js'],
     'ImportService'
   );
 
@@ -201,9 +202,10 @@ function createImportContext(options = {}) {
     createEvent: context.createEvent,
     updateEvent: context.updateEvent,
     createApplication: context.createApplication,
-    SheetService,
-    CalendarService,
-    DiscordService,
+    EventRepository: sheetMock,
+    ApplicationRepository: sheetMock,
+    CalendarClient,
+    DiscordClient,
     LockService,
     eventsStore,
     appsStore,
@@ -254,11 +256,11 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
 
     expect(res.success).toBe(false);
     expect(res.result).toBe('unauthorized');
-    expect(env.SheetService.fetchEvents).not.toHaveBeenCalled();
-    expect(env.SheetService.insertEvent).not.toHaveBeenCalled();
-    expect(env.SheetService.insertApplication).not.toHaveBeenCalled();
-    expect(env.CalendarService.createAllDayEvent).not.toHaveBeenCalled();
-    expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
+    expect(env.EventRepository.fetchEvents).not.toHaveBeenCalled();
+    expect(env.EventRepository.insertEvent).not.toHaveBeenCalled();
+    expect(env.ApplicationRepository.insertApplication).not.toHaveBeenCalled();
+    expect(env.CalendarClient.createAllDayEvent).not.toHaveBeenCalled();
+    expect(env.DiscordClient.createEventChannel).not.toHaveBeenCalled();
     expect(env.LockService.getScriptLock).not.toHaveBeenCalled();
     expect(JSON.stringify(res)).not.toContain('correct-secret');
     expect(JSON.stringify(res)).not.toContain('wrong-secret');
@@ -274,7 +276,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
 
     expect(res.success).toBe(false);
     expect(res.result).toBe('unauthorized');
-    expect(env.SheetService.insertEvent).not.toHaveBeenCalled();
+    expect(env.EventRepository.insertEvent).not.toHaveBeenCalled();
   });
 
   it('不正な日付や必須項目欠損で validation_error になり、副作用がないこと', () => {
@@ -295,10 +297,10 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.success).toBe(false);
     expect(res.result).toBe('validation_error');
     expect(res.warnings.length).toBeGreaterThan(0);
-    expect(env.SheetService.insertEvent).not.toHaveBeenCalled();
-    expect(env.SheetService.insertApplication).not.toHaveBeenCalled();
-    expect(env.CalendarService.createAllDayEvent).not.toHaveBeenCalled();
-    expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
+    expect(env.EventRepository.insertEvent).not.toHaveBeenCalled();
+    expect(env.ApplicationRepository.insertApplication).not.toHaveBeenCalled();
+    expect(env.CalendarClient.createAllDayEvent).not.toHaveBeenCalled();
+    expect(env.DiscordClient.createEventChannel).not.toHaveBeenCalled();
   });
 
   it('不正な申込日時や危険なURLスキームで validation_error になること', () => {
@@ -342,11 +344,11 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.eventId).toBe('EV-014');
     expect(res.createdEvent).toBe(false);
     expect(res.addedApplicationIds).toEqual([]);
-    expect(env.SheetService.insertEvent).not.toHaveBeenCalled();
-    expect(env.SheetService.insertApplication).not.toHaveBeenCalled();
-    expect(env.CalendarService.createAllDayEvent).not.toHaveBeenCalled();
-    expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
-    expect(env.DiscordService.notifyNewApplication).not.toHaveBeenCalled();
+    expect(env.EventRepository.insertEvent).not.toHaveBeenCalled();
+    expect(env.ApplicationRepository.insertApplication).not.toHaveBeenCalled();
+    expect(env.CalendarClient.createAllDayEvent).not.toHaveBeenCalled();
+    expect(env.DiscordClient.createEventChannel).not.toHaveBeenCalled();
+    expect(env.DiscordClient.notifyNewApplication).not.toHaveBeenCalled();
   });
 
   it('既存イベントに一致（記号・全角半角揺れ含む）し、新しい申込だけ追加されること', () => {
@@ -384,9 +386,9 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.eventId).toBe('EV-014');
     expect(res.createdEvent).toBe(false);
     expect(res.addedApplicationIds).toEqual(['AP-046']);
-    expect(env.SheetService.insertEvent).not.toHaveBeenCalled();
-    expect(env.SheetService.insertApplication).toHaveBeenCalledTimes(1);
-    expect(env.DiscordService.notifyNewApplication).toHaveBeenCalledTimes(1);
+    expect(env.EventRepository.insertEvent).not.toHaveBeenCalled();
+    expect(env.ApplicationRepository.insertApplication).toHaveBeenCalledTimes(1);
+    expect(env.DiscordClient.notifyNewApplication).toHaveBeenCalledTimes(1);
     expect(env.lockCalls.waitLock).toBe(1);
     expect(env.lockCalls.releaseLock).toBe(1);
   });
@@ -424,8 +426,8 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.addedApplicationIds).toEqual([]);
     expect(res.skippedApplications).toHaveLength(1);
     expect(res.skippedApplications[0].existingId).toBe('AP-046');
-    expect(env.SheetService.insertApplication).not.toHaveBeenCalled();
-    expect(env.DiscordService.notifyNewApplication).not.toHaveBeenCalled();
+    expect(env.ApplicationRepository.insertApplication).not.toHaveBeenCalled();
+    expect(env.DiscordClient.notifyNewApplication).not.toHaveBeenCalled();
   });
 
   it('新規イベント + require_approval で candidate_detected になり、登録されないこと', () => {
@@ -444,10 +446,10 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.result).toBe('candidate_detected');
     expect(res.eventId).toBeNull();
     expect(res.createdEvent).toBe(false);
-    expect(env.SheetService.insertEvent).not.toHaveBeenCalled();
-    expect(env.SheetService.insertApplication).not.toHaveBeenCalled();
-    expect(env.CalendarService.createAllDayEvent).not.toHaveBeenCalled();
-    expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
+    expect(env.EventRepository.insertEvent).not.toHaveBeenCalled();
+    expect(env.ApplicationRepository.insertApplication).not.toHaveBeenCalled();
+    expect(env.CalendarClient.createAllDayEvent).not.toHaveBeenCalled();
+    expect(env.DiscordClient.createEventChannel).not.toHaveBeenCalled();
   });
 
   it('新規イベント + create でイベントと申込が登録され、カレンダー・Discordチャンネル・通知が実行されること', () => {
@@ -467,13 +469,13 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.eventId).toBe('EV-015');
     expect(res.createdEvent).toBe(true);
     expect(res.addedApplicationIds).toEqual(['AP-050']);
-    expect(env.CalendarService.createAllDayEvent).toHaveBeenCalledTimes(1);
-    expect(env.DiscordService.notifyNewCalendarEvent).toHaveBeenCalledTimes(1);
-    expect(env.SheetService.insertEvent).toHaveBeenCalledTimes(1);
-    expect(env.DiscordService.createEventChannel).toHaveBeenCalledTimes(1);
-    expect(env.SheetService.updateDiscordChannelId).toHaveBeenCalledWith('EV-015', 'ch-EV-015');
-    expect(env.SheetService.insertApplication).toHaveBeenCalledTimes(1);
-    expect(env.DiscordService.notifyNewApplication).toHaveBeenCalledTimes(1);
+    expect(env.CalendarClient.createAllDayEvent).toHaveBeenCalledTimes(1);
+    expect(env.DiscordClient.notifyNewCalendarEvent).toHaveBeenCalledTimes(1);
+    expect(env.EventRepository.insertEvent).toHaveBeenCalledTimes(1);
+    expect(env.DiscordClient.createEventChannel).toHaveBeenCalledTimes(1);
+    expect(env.EventRepository.updateDiscordChannelId).toHaveBeenCalledWith('EV-015', 'ch-EV-015');
+    expect(env.ApplicationRepository.insertApplication).toHaveBeenCalledTimes(1);
+    expect(env.DiscordClient.notifyNewApplication).toHaveBeenCalledTimes(1);
   });
 
   it('イベント候補が複数ある場合に ambiguous になり、登録されないこと', () => {
@@ -503,8 +505,8 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.result).toBe('ambiguous');
     expect(res.warnings[0]).toContain('EV-010');
     expect(res.warnings[0]).toContain('EV-011');
-    expect(env.SheetService.insertEvent).not.toHaveBeenCalled();
-    expect(env.SheetService.insertApplication).not.toHaveBeenCalled();
+    expect(env.EventRepository.insertEvent).not.toHaveBeenCalled();
+    expect(env.ApplicationRepository.insertApplication).not.toHaveBeenCalled();
   });
 
   it('同じペイロードを再送しても二重登録されず、2回目は duplicate になること', () => {
@@ -528,10 +530,10 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(secondRes.eventId).toBe('EV-020');
     expect(secondRes.createdEvent).toBe(false);
     expect(secondRes.addedApplicationIds).toEqual([]);
-    expect(env.SheetService.insertEvent).toHaveBeenCalledTimes(1);
-    expect(env.SheetService.insertApplication).toHaveBeenCalledTimes(1);
-    expect(env.CalendarService.createAllDayEvent).toHaveBeenCalledTimes(1);
-    expect(env.DiscordService.createEventChannel).toHaveBeenCalledTimes(1);
+    expect(env.EventRepository.insertEvent).toHaveBeenCalledTimes(1);
+    expect(env.ApplicationRepository.insertApplication).toHaveBeenCalledTimes(1);
+    expect(env.CalendarClient.createAllDayEvent).toHaveBeenCalledTimes(1);
+    expect(env.DiscordClient.createEventChannel).toHaveBeenCalledTimes(1);
   });
 
   it('Discord チャンネル作成後のシート書き戻し失敗時に warnings へ記録され、イベントIDは返却されること', () => {
@@ -601,8 +603,8 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(emptyRes.success).toBe(false);
     expect(emptyRes.result).toBe('unauthorized');
 
-    expect(env.SheetService.fetchEvents).not.toHaveBeenCalled();
-    expect(env.SheetService.insertEvent).not.toHaveBeenCalled();
+    expect(env.EventRepository.fetchEvents).not.toHaveBeenCalled();
+    expect(env.EventRepository.insertEvent).not.toHaveBeenCalled();
   });
 
   it('doPost(e) で未認証かつボディ空・不正JSONの場合でも validation_error ではなく unauthorized を返すこと', () => {
@@ -674,8 +676,8 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.skippedApplications).toEqual([
       { applyName: 'アソビストア一般会員先行', reason: 'duplicate_in_request', existingId: null }
     ]);
-    expect(env.SheetService.insertApplication).toHaveBeenCalledTimes(1);
-    expect(env.DiscordService.notifyNewApplication).toHaveBeenCalledTimes(1);
+    expect(env.ApplicationRepository.insertApplication).toHaveBeenCalledTimes(1);
+    expect(env.DiscordClient.notifyNewApplication).toHaveBeenCalledTimes(1);
   });
 
   it('新規イベント経路で申込が一部失敗した場合は partial_success (success: true)、全件失敗した場合は partial_success (success: false) を返すこと', () => {
@@ -767,9 +769,9 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.success).toBe(false);
     expect(res.result).toBe('internal_error');
     expect(res.createdEvent).toBe(false);
-    expect(env.CalendarService.createAllDayEvent).not.toHaveBeenCalled();
-    expect(env.DiscordService.notifyNewCalendarEvent).not.toHaveBeenCalled();
-    expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
+    expect(env.CalendarClient.createAllDayEvent).not.toHaveBeenCalled();
+    expect(env.DiscordClient.notifyNewCalendarEvent).not.toHaveBeenCalled();
+    expect(env.DiscordClient.createEventChannel).not.toHaveBeenCalled();
   });
 
   it('カレンダー・Discordチャンネル作成が null や false を返す場合に warnings へ記録されること', () => {
@@ -808,7 +810,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(timeoutRes.result).toBe('lock_timeout');
 
     const errEnv = createImportContext();
-    errEnv.SheetService.fetchEvents = () => {
+    errEnv.EventRepository.fetchEvents = () => {
       throw new Error('Unexpected fetch error');
     };
     expect(() => errEnv.ImportService.handleUpsertEventApplications(createSamplePayload(), VALID_TOKEN)).toThrow('Unexpected fetch error');
@@ -1022,7 +1024,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
 
     expect(res.success).toBe(true);
     expect(env.appsStore[0].method).toBe(`'${rawMethod}`);
-    expect(env.DiscordService.notifyNewApplication).toHaveBeenCalledWith(
+    expect(env.DiscordClient.notifyNewApplication).toHaveBeenCalledWith(
       expect.objectContaining({ method: rawMethod })
     );
   });
@@ -1058,8 +1060,8 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(resApproval.result).toBe('ambiguous');
     expect(resApproval.candidateEventIds).toEqual(['EV-030']);
     expect(resApproval.warnings.some(w => w.includes('EV-030'))).toBe(true);
-    expect(envApproval.SheetService.insertEvent).not.toHaveBeenCalled();
-    expect(envApproval.SheetService.insertApplication).not.toHaveBeenCalled();
+    expect(envApproval.EventRepository.insertEvent).not.toHaveBeenCalled();
+    expect(envApproval.ApplicationRepository.insertApplication).not.toHaveBeenCalled();
 
     const envDryRun = createImportContext({ events: [existingEvent] });
     const resDryRun = envDryRun.ImportService.handleUpsertEventApplications({
@@ -1069,7 +1071,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(resDryRun.success).toBe(false);
     expect(resDryRun.result).toBe('ambiguous');
     expect(resDryRun.candidateEventIds).toEqual(['EV-030']);
-    expect(envDryRun.SheetService.insertEvent).not.toHaveBeenCalled();
+    expect(envDryRun.EventRepository.insertEvent).not.toHaveBeenCalled();
 
     const envDryRunCreate = createImportContext({ events: [existingEvent] });
     const resDryRunCreate = envDryRunCreate.ImportService.handleUpsertEventApplications({
@@ -1080,7 +1082,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(resDryRunCreate.success).toBe(false);
     expect(resDryRunCreate.result).toBe('ambiguous');
     expect(resDryRunCreate.candidateEventIds).toEqual(['EV-030']);
-    expect(envDryRunCreate.SheetService.insertEvent).not.toHaveBeenCalled();
+    expect(envDryRunCreate.EventRepository.insertEvent).not.toHaveBeenCalled();
   });
 
   it('イベント名が異なり開催期間・会場が重なる既存イベントがあっても、newEventPolicy: "create" (dryRun: false) では登録でき warnings と candidateEventIds に候補が残ること', () => {
@@ -1119,8 +1121,8 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.eventId).toBe('EV-031');
     expect(res.candidateEventIds).toEqual(['EV-030']);
     expect(res.warnings.some(w => w.includes('EV-030'))).toBe(true);
-    expect(env.SheetService.insertEvent).toHaveBeenCalledTimes(1);
-    expect(env.SheetService.insertApplication).toHaveBeenCalledTimes(1);
+    expect(env.EventRepository.insertEvent).toHaveBeenCalledTimes(1);
+    expect(env.ApplicationRepository.insertApplication).toHaveBeenCalledTimes(1);
   });
 
   it('会場が空欄、会場が異なる、または開催期間が重ならない場合は「開催日＋会場」判定で ambiguous にならないこと', () => {
@@ -1209,7 +1211,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       existingId: 'AP-049'
     });
     expect(res.warnings.some(w => w.includes('AP-049') && w.includes('一般会員先行') && w.includes('受付名が異なる'))).toBe(true);
-    expect(env.SheetService.insertApplication).not.toHaveBeenCalled();
+    expect(env.ApplicationRepository.insertApplication).not.toHaveBeenCalled();
   });
 
   it('method が複数行・ラベル付きで、行の順序が入れ替わっていても同じURL集合なら duplicate になること', () => {
@@ -1259,7 +1261,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       existingId: 'AP-055'
     });
     expect(res.warnings.some(w => w.includes('AP-055') && w.includes('公式先行'))).toBe(true);
-    expect(env.SheetService.insertApplication).not.toHaveBeenCalled();
+    expect(env.ApplicationRepository.insertApplication).not.toHaveBeenCalled();
   });
 
   it('URL集合と申込期間は一致するが当落発表・入金締切だけが違う場合、追加されず更新候補として warnings に出ること', () => {
@@ -1309,7 +1311,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       existingId: 'AP-049'
     });
     expect(res.warnings.some(w => w.includes('AP-049') && w.includes('更新候補'))).toBe(true);
-    expect(env.SheetService.insertApplication).not.toHaveBeenCalled();
+    expect(env.ApplicationRepository.insertApplication).not.toHaveBeenCalled();
   });
 
   it('method に URL が含まれない申込同士は、URL＋期間判定で duplicate にならないこと', () => {
@@ -1377,7 +1379,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.result).toBe('application_added');
     expect(res.addedApplicationIds).toEqual(['AP-062', 'AP-063']);
     expect(res.skippedApplications).toEqual([]);
-    expect(env.SheetService.insertApplication).toHaveBeenCalledTimes(2);
+    expect(env.ApplicationRepository.insertApplication).toHaveBeenCalledTimes(2);
   });
 
   it('同一リクエスト内で受付名が異なっても同じURL集合＋申込期間の申込は重複防止されること', () => {
@@ -1430,8 +1432,8 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.success).toBe(true);
     expect(res.result).toBe('event_created');
     expect(res.discordChannelId).toBeNull();
-    expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
-    expect(env.SheetService.updateDiscordChannelId).not.toHaveBeenCalled();
+    expect(env.DiscordClient.createEventChannel).not.toHaveBeenCalled();
+    expect(env.EventRepository.updateDiscordChannelId).not.toHaveBeenCalled();
     expect(env.eventsStore[0].discordChannelId).toBe('');
   });
 
@@ -1470,9 +1472,9 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res.result).toBe('event_created');
     expect(res.eventId).toBe('EV-026');
     expect(res.discordChannelId).toBe('123456789012345678');
-    expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
-    expect(env.SheetService.updateDiscordChannelId).not.toHaveBeenCalled();
-    expect(env.CalendarService.createAllDayEvent).toHaveBeenCalledTimes(1);
+    expect(env.DiscordClient.createEventChannel).not.toHaveBeenCalled();
+    expect(env.EventRepository.updateDiscordChannelId).not.toHaveBeenCalled();
+    expect(env.CalendarClient.createAllDayEvent).toHaveBeenCalledTimes(1);
     const createdEvent = env.eventsStore.find(e => e.id === 'EV-026');
     expect(createdEvent.discordChannelId).toBe('123456789012345678');
   });
@@ -1508,9 +1510,9 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       });
     });
 
-    expect(env.SheetService.insertEvent).not.toHaveBeenCalled();
-    expect(env.CalendarService.createAllDayEvent).not.toHaveBeenCalled();
-    expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
+    expect(env.EventRepository.insertEvent).not.toHaveBeenCalled();
+    expect(env.CalendarClient.createAllDayEvent).not.toHaveBeenCalled();
+    expect(env.DiscordClient.createEventChannel).not.toHaveBeenCalled();
   });
 
   it('options.discordChannel や mode を省略した場合は create 扱いになり、discordChannelId が返ること', () => {
@@ -1521,7 +1523,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res1.success).toBe(true);
     expect(res1.result).toBe('event_created');
     expect(res1.discordChannelId).toBe('ch-EV-090');
-    expect(envOmitObj.DiscordService.createEventChannel).toHaveBeenCalledTimes(1);
+    expect(envOmitObj.DiscordClient.createEventChannel).toHaveBeenCalledTimes(1);
 
     const envOmitMode = createImportContext({ nextEvNum: 91, nextApNum: 161 });
     const res2 = envOmitMode.ImportService.handleUpsertEventApplications(createSamplePayload({
@@ -1530,7 +1532,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     expect(res2.success).toBe(true);
     expect(res2.result).toBe('event_created');
     expect(res2.discordChannelId).toBe('ch-EV-091');
-    expect(envOmitMode.DiscordService.createEventChannel).toHaveBeenCalledTimes(1);
+    expect(envOmitMode.DiscordClient.createEventChannel).toHaveBeenCalledTimes(1);
   });
 
   it('Webアプリ createEvent がシート登録 → カレンダー → Discord の順で実行し、3択と不正共有元を正しく扱うこと', () => {
@@ -1545,17 +1547,17 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       }],
       nextEvNum: 26
     });
-    env.SheetService.insertEvent.mockImplementationOnce((data) => {
+    env.EventRepository.insertEvent.mockImplementationOnce((data) => {
       callOrder.push('sheet');
       const id = 'EV-026';
       env.eventsStore.push({ id, ...data, calendarEventId: '' });
       return id;
     });
-    env.CalendarService.createAllDayEvent.mockImplementationOnce((data) => {
+    env.CalendarClient.createAllDayEvent.mockImplementationOnce((data) => {
       callOrder.push('calendar');
       return `cal-${data.id}`;
     });
-    env.DiscordService.createEventChannel.mockImplementationOnce((data) => {
+    env.DiscordClient.createEventChannel.mockImplementationOnce((data) => {
       callOrder.push('discord');
       return `ch-${data.id}`;
     });
@@ -1577,7 +1579,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     });
     expect(shareRes.success).toBe(true);
     expect(shareRes.discordChannelId).toBe('987654321098765432');
-    expect(env.DiscordService.createEventChannel).toHaveBeenCalledTimes(1);
+    expect(env.DiscordClient.createEventChannel).toHaveBeenCalledTimes(1);
 
     const noneRes = env.createEvent({
       brand: 'シャニ',
@@ -1587,7 +1589,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     });
     expect(noneRes.success).toBe(true);
     expect(noneRes.discordChannelId).toBeNull();
-    expect(env.DiscordService.createEventChannel).toHaveBeenCalledTimes(1);
+    expect(env.DiscordClient.createEventChannel).toHaveBeenCalledTimes(1);
 
     const invalidRes = env.createEvent({
       brand: 'シャニ',
@@ -1606,8 +1608,8 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       discordChannel: { mode: 'create' }
     });
     expect(failSheetRes.success).toBe(false);
-    expect(failSheetEnv.CalendarService.createAllDayEvent).not.toHaveBeenCalled();
-    expect(failSheetEnv.DiscordService.createEventChannel).not.toHaveBeenCalled();
+    expect(failSheetEnv.CalendarClient.createAllDayEvent).not.toHaveBeenCalled();
+    expect(failSheetEnv.DiscordClient.createEventChannel).not.toHaveBeenCalled();
   });
 
   it('Webアプリ updateEvent がカレンダー同期・再作成時ID書き戻し・失敗時シート成功扱いを返すこと', () => {
@@ -1634,7 +1636,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       calendarSync: 'updated',
       calendarEventId: 'existing-cal-id'
     });
-    expect(envUpdate.CalendarService.syncUpdatedEvent).toHaveBeenCalledWith(
+    expect(envUpdate.CalendarClient.syncUpdatedEvent).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'EV-010', calendarEventId: 'existing-cal-id', eventName: '新タイトル' })
     );
 
@@ -1658,7 +1660,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       calendarSync: 'recreated',
       calendarEventId: 'cal-recreated-2027-06-02'
     });
-    expect(envRecreate.SheetService.updateCalendarEventId).toHaveBeenCalledWith('EV-011', 'cal-recreated-2027-06-02');
+    expect(envRecreate.EventRepository.updateCalendarEventId).toHaveBeenCalledWith('EV-011', 'cal-recreated-2027-06-02');
     expect(envRecreate.eventsStore[0].calendarEventId).toBe('cal-recreated-2027-06-02');
 
     const envFail = createImportContext({

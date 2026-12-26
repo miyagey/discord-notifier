@@ -44,16 +44,27 @@ Google Apps Script (GAS) を活用し、チケット申込・イベントスケ�
 └── spreadsheet/              # スプレッドシート側 GAS プロジェクト (Webアプリ & 定期通知バッチ)
     ├── .clasp.json           # clasp 設定ファイル
     ├── appsscript.json       # GAS マニフェスト (Webアプリ設定含む)
-    ├── Webアプリ.js          # Webアプリ公開 (doGet) & フロントエンド向け RPC API
-    ├── 定期通知バッチ.js     # 定期リマインド・カレンダー同期オーケストレーション
-    ├── スプレッドシート操作.js # SheetService: 列インデックス隠蔽 & データアクセス
-    ├── カレンダー操作.js     # CalendarService: Google カレンダー同期・更新処理
-    ├── 外部取込API.js        # ImportService: 外部取込 HTTP POST API (upsertEventApplications)
-    ├── Discord操作.js        # DiscordService: メッセージフォーマット & Webhook / Bot API 送信
-    ├── 型定義.js             # JSDoc DTO 型定義
-    ├── 設定値.js             # 外部連携URL・プロパティキー等の定数管理
-    ├── 共通関数.js           # 日付フォーマット・共通バリデーション・エラーロガー
-    └── index.html            # Webアプリ (カンバン / タイムライン) SPA UI
+    ├── interface/            # インターフェース層
+    │   ├── WebApp.js         # Webアプリ公開 (doGet/doPost) & フロントエンド向け RPC API
+    │   ├── NotificationBatch.js # 定期リマインド・カレンダー同期オーケストレーション
+    │   └── index.html        # Webアプリ (カンバン / タイムライン) SPA UI
+    ├── application/          # アプリケーション層
+    │   ├── EventRegistrationService.js # イベント・申込の登録/更新ユースケース
+    │   └── ImportApi.js      # ImportService: 外部取込 HTTP POST API (upsertEventApplications)
+    ├── domain/               # ドメイン層 (純粋ロジック)
+    │   ├── EventMatching.js  # 重複判定・照合用正規化
+    │   └── DomainRules.js    # ステータス計算・チャンネル規則・リマインド抽出判定
+    ├── infrastructure/       # インフラ層
+    │   ├── EventRepository.js       # イベントの永続化・列インデックス隠蔽
+    │   ├── ApplicationRepository.js # 申込の永続化・列インデックス隠蔽
+    │   ├── CalendarClient.js        # Google カレンダー同期・更新処理
+    │   ├── DiscordClient.js         # Discord Webhook / Bot API 送信・チャンネル生成
+    │   └── DiscordFormatter.js      # Discord Embed 整形・リマインド設定
+    └── shared/               # 共通
+        ├── Utilities.js      # 日付フォーマット・共通バリデーション・採番・エラーロガー
+        ├── Types.js          # JSDoc DTO 型定義
+        ├── Config.js         # 外部連携URL・プロパティキー等の定数管理
+        └── Maintenance.js    # 手動実行用メンテナンススクリプト
 ```
 
 ---

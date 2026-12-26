@@ -31,7 +31,8 @@ let isFirstComeRemindTarget;
 let isResaleRemindTarget;
 let isPaymentRemindTarget;
 let isUnregisteredCalendarEvent;
-let SheetService;
+let EventRepository;
+let ApplicationRepository;
 let applyRows;
 let masterRows;
 
@@ -76,15 +77,16 @@ beforeAll(() => {
     isResaleRemindTarget,
     isPaymentRemindTarget,
     isUnregisteredCalendarEvent,
-    SheetService
+    EventRepository,
+    ApplicationRepository
   ] = loadGasScripts(
     context,
-    ['スプレッドシート操作.js'],
-    '[isDeadlineRemindTarget, isFirstComeRemindTarget, isResaleRemindTarget, isPaymentRemindTarget, isUnregisteredCalendarEvent, SheetService]'
+    ['infrastructure/EventRepository.js', 'infrastructure/ApplicationRepository.js'],
+    '[isDeadlineRemindTarget, isFirstComeRemindTarget, isResaleRemindTarget, isPaymentRemindTarget, isUnregisteredCalendarEvent, EventRepository, ApplicationRepository]'
   );
 });
 
-describe('ドメインルール.js (抽出判定条件) の単体テスト', () => {
+describe('DomainRules.js (抽出判定条件) の単体テスト', () => {
   // 2026-11-10 10:00 JST
   const baseDate = new Date('2026-11-10T10:00:00+09:00');
 
@@ -252,7 +254,7 @@ describe('ドメインルール.js (抽出判定条件) の単体テスト', () 
   });
 });
 
-describe('SheetService 抽出メソッド（ドメインルール連携・DTO形式維持）の単体テスト', () => {
+describe('リポジトリ抽出メソッド（ドメインルール連携・DTO形式維持）の単体テスト', () => {
   const baseDate = new Date('2026-11-10T10:00:00+09:00');
 
   it('fetchDeadline/FirstCome/Resale/PaymentApplyItems が従来どおりの DTO 配列を返すこと', () => {
@@ -264,7 +266,7 @@ describe('SheetService 抽出メソッド（ドメインルール連携・DTO形
       ['AP-4', 'EV-4', 'SideM', 'FES', '抽選終了', '2026-11-01T12:00:00+09:00', '2026-11-10T09:00:00+09:00', 'https://example.com/4', '', '2026-11-10T09:59:00+09:00', '']
     ];
 
-    expect(SheetService.fetchDeadlineApplyItems(baseDate)).toEqual([
+    expect(ApplicationRepository.fetchDeadlineApplyItems(baseDate)).toEqual([
       {
         id: 'AP-1',
         eventId: 'EV-1',
@@ -276,7 +278,7 @@ describe('SheetService 抽出メソッド（ドメインルール連携・DTO形
       }
     ]);
 
-    expect(SheetService.fetchFirstComeApplyItems(baseDate)).toEqual([
+    expect(ApplicationRepository.fetchFirstComeApplyItems(baseDate)).toEqual([
       {
         id: 'AP-2',
         eventId: 'EV-2',
@@ -288,7 +290,7 @@ describe('SheetService 抽出メソッド（ドメインルール連携・DTO形
       }
     ]);
 
-    expect(SheetService.fetchResaleApplyItems(baseDate)).toEqual([
+    expect(ApplicationRepository.fetchResaleApplyItems(baseDate)).toEqual([
       {
         id: 'AP-3',
         eventId: 'EV-3',
@@ -300,7 +302,7 @@ describe('SheetService 抽出メソッド（ドメインルール連携・DTO形
       }
     ]);
 
-    expect(SheetService.fetchPaymentApplyItems(baseDate)).toEqual([
+    expect(ApplicationRepository.fetchPaymentApplyItems(baseDate)).toEqual([
       {
         id: 'AP-3',
         eventId: 'EV-3',
@@ -321,7 +323,7 @@ describe('SheetService 抽出メソッド（ドメインルール連携・DTO形
       ['EV-3', 'デレ', '日付なし公演', '', '', 'ドーム', '概要3', '', '', '']
     ];
 
-    expect(SheetService.fetchUnregisteredCalendarEvents()).toEqual([
+    expect(EventRepository.fetchUnregisteredCalendarEvents()).toEqual([
       {
         rowIndex: 3,
         brand: 'シャニ',
