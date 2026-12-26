@@ -200,6 +200,54 @@ const EventRegistrationService = {
   },
 
   /**
+   * 未登録イベントを Google カレンダーへ順次登録し、シートへのID書き戻しと完了通知を行う
+   * 書き戻し・通知の失敗は警告として記録し、処理を継続する。
+   * @param {EventDto[]} unregisteredEvents - 未登録イベントDTO配列
+   * @returns {{ registeredCount: number, registeredEvents: EventDto[], warnings: string[] }}
+   */
+  syncUnregisteredCalendarEvents(unregisteredEvents) {
+    const warnings = [];
+    if (!unregisteredEvents || unregisteredEvents.length === 0) {
+      Logger.log("新しく登録するカレンダーイベントはありませんでした。");
+      return { registeredCount: 0, registeredEvents: [], warnings: warnings };
+    }
+
+    const registeredEvents = [];
+
+    for (const ev of unregisteredEvents) {
+      const calId = CalendarService.createAllDayEvent(ev);
+
+      if (calId) {
+        const registeredEvent = { ...ev, calendarEventId: calId };
+        try {
+          SheetService.updateMasterCalendarId(ev.rowIndex, calId);
+        } catch (writeBackErr) {
+          const label = ev.eventName || ev.id || `row:${ev.rowIndex}`;
+          logError('EventRegistrationService.syncUnregisteredCalendarEvents.updateMasterCalendarId', writeBackErr);
+          warnings.push(`Google カレンダー予定 (${calId}) のシート書き戻しに失敗しました (${label}): ${writeBackErr.message}`);
+        }
+        registeredEvents.push(registeredEvent);
+      }
+    }
+
+    if (registeredEvents.length > 0) {
+      try {
+        DiscordService.notifyNewCalendarEvent(registeredEvents);
+        Logger.log(`Discordへ ${registeredEvents.length} 件のカレンダー登録完了通知を送信しました。`);
+      } catch (notifyErr) {
+        logError('EventRegistrationService.syncUnregisteredCalendarEvents.notifyNewCalendarEvent', notifyErr);
+        warnings.push(`カレンダー登録完了の Discord 通知に失敗しました: ${notifyErr.message}`);
+      }
+    }
+
+    return {
+      registeredCount: registeredEvents.length,
+      registeredEvents: registeredEvents,
+      warnings: warnings
+    };
+  },
+
+  /**
    * 申し込み情報を新規登録し、必要に応じて Discord 通知を行う
    * シート登録成功後の通知失敗は warnings として継続し、全体を失敗にしない。
    * @param {RegisterApplicationParams} params - 登録パラメータ

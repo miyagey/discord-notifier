@@ -7,6 +7,88 @@
 const DISCORD_CHANNEL_MODES = ['create', 'none', 'share'];
 
 /**
+ * 本日締切の通常申込（先着・リセール以外）に該当するか判定する
+ * @param {{ id: any, applyName: string, endDate: Date|string|null }} item - 申込情報
+ * @param {Date} [baseDate=new Date()] - 基準日時
+ * @returns {boolean}
+ */
+function isDeadlineRemindTarget(item, baseDate = new Date()) {
+  if (!item || !item.id || !item.endDate) return false;
+  const applyName = String(item.applyName || '');
+  if (applyName.includes('先着') || applyName.includes('リセール')) return false;
+
+  const todayStr = formatDateJST(baseDate, 'yyyy-MM-dd');
+  const applyEndStr = formatDateJST(item.endDate, 'yyyy-MM-dd');
+  if (applyEndStr !== todayStr) return false;
+
+  // 締切時刻が基準日時以前の場合は対象外（時刻考慮）
+  return new Date(item.endDate) > baseDate;
+}
+
+/**
+ * 翌日開始の先着受付に該当するか判定する
+ * @param {{ id: any, applyName: string, startDate: Date|string|null }} item - 申込情報
+ * @param {Date} [baseDate=new Date()] - 基準日時
+ * @returns {boolean}
+ */
+function isFirstComeRemindTarget(item, baseDate = new Date()) {
+  if (!item || !item.id || !item.startDate) return false;
+  const applyName = String(item.applyName || '');
+  if (!applyName.includes('先着')) return false;
+
+  const tomorrow = new Date(baseDate);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const tomorrowStr = formatDateJST(tomorrow, 'yyyy-MM-dd');
+
+  const applyStartStr = formatDateJST(item.startDate, 'yyyy-MM-dd');
+  return applyStartStr === tomorrowStr;
+}
+
+/**
+ * 現在受付期間中のリセールに該当するか判定する
+ * @param {{ id: any, applyName: string, startDate: Date|string|null, endDate: Date|string|null }} item - 申込情報
+ * @param {Date} [baseDate=new Date()] - 基準日時
+ * @returns {boolean}
+ */
+function isResaleRemindTarget(item, baseDate = new Date()) {
+  if (!item || !item.id || !item.startDate || !item.endDate) return false;
+  const applyName = String(item.applyName || '');
+  if (!applyName.includes('リセール')) return false;
+
+  const todayStr = formatDateJST(baseDate, 'yyyy-MM-dd');
+  const applyStartStr = formatDateJST(item.startDate, 'yyyy-MM-dd');
+  const applyEndStr = formatDateJST(item.endDate, 'yyyy-MM-dd');
+  return todayStr >= applyStartStr && todayStr <= applyEndStr;
+}
+
+/**
+ * 本日締切の入金対象に該当するか判定する
+ * @param {{ id: any, payEndDate: Date|string|null }} item - 申込情報
+ * @param {Date} [baseDate=new Date()] - 基準日時
+ * @returns {boolean}
+ */
+function isPaymentRemindTarget(item, baseDate = new Date()) {
+  if (!item || !item.id || !item.payEndDate) return false;
+
+  const todayStr = formatDateJST(baseDate, 'yyyy-MM-dd');
+  const payEndStr = formatDateJST(item.payEndDate, 'yyyy-MM-dd');
+  if (payEndStr !== todayStr) return false;
+
+  // 締切時刻が基準日時以前の場合は対象外（時刻考慮）
+  return new Date(item.payEndDate) > baseDate;
+}
+
+/**
+ * カレンダー未登録イベントの抽出対象に該当するか判定する
+ * @param {{ calendarEventId: any, startDate: Date|string|null }} item - イベント情報
+ * @returns {boolean}
+ */
+function isUnregisteredCalendarEvent(item) {
+  if (!item) return false;
+  return !item.calendarEventId && Boolean(item.startDate);
+}
+
+/**
  * イベントの開催期間と現在時刻からステータスを計算する
  * @param {Date|string} start - 開始日
  * @param {Date|string} end - 終了日

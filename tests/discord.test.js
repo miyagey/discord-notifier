@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { loadGasScripts } from './helpers/gasLoader.js';
 
 let DiscordService;
+let DiscordFormatter;
 let testContext;
 
 beforeAll(() => {
@@ -53,7 +54,11 @@ beforeAll(() => {
     }
   };
 
-  DiscordService = loadGasScripts(testContext, ['Discord操作.js'], 'DiscordService');
+  [DiscordService, DiscordFormatter] = loadGasScripts(
+    testContext,
+    ['Discord通知整形.js', 'Discord操作.js'],
+    '[DiscordService, DiscordFormatter]'
+  );
 });
 
 describe('Discord操作.js (フォーマッター・メッセージ生成) の単体テスト', () => {
@@ -132,6 +137,31 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
       spySend.mockRestore();
     });
 
+    it('説明欄にURLが含まれる場合、notifyNewCalendarEvent が OGP画像を取得して embed.image に展開すること', () => {
+      let sentPayload = null;
+      DiscordService.sendNotification = (webhook, payload) => {
+        sentPayload = payload;
+      };
+      testContext.UrlFetchApp.fetch = () => ({
+        getResponseCode: () => 200,
+        getContentText: () => '<html><head><meta property="og:image" content="https://example.com/ogp-banner.jpg"></head></html>'
+      });
+
+      DiscordService.notifyNewCalendarEvent([
+        {
+          brand: '学マス',
+          eventName: '初星フェス',
+          startDate: '2026-11-01',
+          description: '詳細はこちら<br><a href="https://example.com/live">https://example.com/live</a>'
+        }
+      ]);
+
+      expect(sentPayload.embeds[0].url).toBe('https://example.com/live');
+      expect(sentPayload.embeds[0].image).toEqual({ url: 'https://example.com/ogp-banner.jpg' });
+
+      testContext.UrlFetchApp.fetch = () => {};
+    });
+
     it('event が null または空配列の場合は送信をスキップすること', () => {
       let called = false;
       DiscordService.sendNotification = () => {
@@ -204,7 +234,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         description: '特記事項メモ'
       };
 
-      const embed = DiscordService.formatCalendarEventEmbed(event);
+      const embed = DiscordFormatter.formatCalendarEventEmbed(event);
       expect(embed).toEqual({
         title: '📅 【学マス】初星フェス',
         color: expect.any(Number),
@@ -216,12 +246,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
       });
     });
 
-    it('説明欄にURLが含まれる場合、embed.url に設定され、OGP画像があれば embed.image に展開されること', () => {
-      testContext.UrlFetchApp.fetch = (url) => ({
-        getResponseCode: () => 200,
-        getContentText: () => '<html><head><meta property="og:image" content="https://example.com/ogp-banner.jpg"></head></html>'
-      });
-
+    it('説明欄にURLが含まれる場合、embed.url に設定され、ogpImageUrl 指定時は embed.image に展開されること', () => {
       const event = {
         brand: '学マス',
         eventName: '初星フェス',
@@ -229,7 +254,9 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         description: '詳細はこちら<br><a href="https://example.com/live">https://example.com/live</a>'
       };
 
-      const embed = DiscordService.formatCalendarEventEmbed(event);
+      const embed = DiscordFormatter.formatCalendarEventEmbed(event, {
+        ogpImageUrl: 'https://example.com/ogp-banner.jpg'
+      });
       expect(embed.url).toBe('https://example.com/live');
       expect(embed.image).toEqual({ url: 'https://example.com/ogp-banner.jpg' });
       expect(embed.fields).toContainEqual({
@@ -237,8 +264,6 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         value: '詳細はこちら\nhttps://example.com/live',
         inline: false
       });
-
-      testContext.UrlFetchApp.fetch = () => {};
     });
 
     it('会場や説明がない場合でも正しくEmbedを生成すること', () => {
@@ -248,7 +273,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         startDate: '2026-11-01'
       };
 
-      const embed = DiscordService.formatCalendarEventEmbed(event);
+      const embed = DiscordFormatter.formatCalendarEventEmbed(event);
       expect(embed).toEqual({
         title: '📅 【シャニ】LIVE',
         color: expect.any(Number),
@@ -259,14 +284,14 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
     });
 
     it('event が null または未指定の場合は null を返すこと', () => {
-      expect(DiscordService.formatCalendarEventEmbed(null)).toBeNull();
-      expect(DiscordService.formatCalendarEventEmbed(undefined)).toBeNull();
+      expect(DiscordFormatter.formatCalendarEventEmbed(null)).toBeNull();
+      expect(DiscordFormatter.formatCalendarEventEmbed(undefined)).toBeNull();
     });
   });
 
   describe('REMIND_CONFIGS', () => {
     it('全リマインド種別の設定が正しく定義されていること', () => {
-      const configs = DiscordService.REMIND_CONFIGS;
+      const configs = DiscordFormatter.REMIND_CONFIGS;
       expect(configs.APPLY).toBeDefined();
       expect(configs.FIRST_COME).toBeDefined();
       expect(configs.RESALE).toBeDefined();
@@ -279,19 +304,19 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
     });
 
     it('FIRST_COME の getTimeStr で「から」が適切に補完されること', () => {
-      const getTimeStr = DiscordService.REMIND_CONFIGS.FIRST_COME.getTimeStr;
+      const getTimeStr = DiscordFormatter.REMIND_CONFIGS.FIRST_COME.getTimeStr;
       expect(getTimeStr({ startDatetime: '12:00' })).toBe('12:00から');
       expect(getTimeStr({ timeStr: '12:00から' })).toBe('12:00から');
     });
 
     it('RESALE の getTimeStr で「まで」が適切に補完されること', () => {
-      const getTimeStr = DiscordService.REMIND_CONFIGS.RESALE.getTimeStr;
+      const getTimeStr = DiscordFormatter.REMIND_CONFIGS.RESALE.getTimeStr;
       expect(getTimeStr({ endDatetime: '23:59' })).toBe('23:59まで');
       expect(getTimeStr({ deadlineStr: '23:59まで' })).toBe('23:59まで');
     });
 
     it('各リマインド種別に適切なカラーコードが設定されていること', () => {
-      const configs = DiscordService.REMIND_CONFIGS;
+      const configs = DiscordFormatter.REMIND_CONFIGS;
       expect(configs.APPLY.color).toBe(0xe67e22);
       expect(configs.FIRST_COME.color).toBe(0x3498db);
       expect(configs.RESALE.color).toBe(0x2ecc71);
@@ -308,7 +333,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         method: 'https://asobistore.jp/ticket'
       };
 
-      const embed = DiscordService.formatRemindEmbed(item, {
+      const embed = DiscordFormatter.formatRemindEmbed(item, {
         timeLabel: '締切時刻',
         timeStr: '23:59まで',
         color: 0xe67e22
@@ -335,7 +360,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         applyName: '先行'
       };
 
-      const embed = DiscordService.formatRemindEmbed(item, {
+      const embed = DiscordFormatter.formatRemindEmbed(item, {
         timeLabel: '締切時刻',
         timeStr: '23:59まで',
         color: 0xe67e22
@@ -354,7 +379,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         method: '店頭端末にて購入'
       };
 
-      const embed = DiscordService.formatRemindEmbed(item, {
+      const embed = DiscordFormatter.formatRemindEmbed(item, {
         timeLabel: '開始日時',
         timeStr: '10:00から',
         color: 0x3498db
@@ -375,7 +400,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         applyName: '一般'
       };
 
-      const embed = DiscordService.formatRemindEmbed(item, {
+      const embed = DiscordFormatter.formatRemindEmbed(item, {
         timeLabel: '入金締切',
         timeStr: '21:00まで',
         color: 0xf1c40f
@@ -386,12 +411,12 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
     });
 
     it('item が null または未指定の場合は null を返すこと', () => {
-      expect(DiscordService.formatRemindEmbed(null, {})).toBeNull();
+      expect(DiscordFormatter.formatRemindEmbed(null, {})).toBeNull();
     });
 
     it('複数行の申込方法（URLで始まる場合を含む）が単一URLリンクとして崩れず改行を保持すること', () => {
       const multilineLabelMethod = 'DAY1：https://asobiticket2.asobistore.jp/receptions/111\nDAY2：https://asobiticket2.asobistore.jp/receptions/222';
-      const embed1 = DiscordService.formatRemindEmbed({
+      const embed1 = DiscordFormatter.formatRemindEmbed({
         brand: 'SideM',
         eventName: 'LIVE',
         applyName: '公式リセール',
@@ -401,7 +426,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
       expect(embed1.fields.find(f => f.name === '申込方法').value).toBe(multilineLabelMethod);
 
       const multilineUrls = 'https://example.com/day1\nhttps://example.com/day2';
-      const embed2 = DiscordService.formatRemindEmbed({
+      const embed2 = DiscordFormatter.formatRemindEmbed({
         brand: 'SideM',
         eventName: 'LIVE',
         applyName: '公式リセール',
@@ -413,7 +438,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
 
     it('単一行でもURL＋後続テキストや > を含むURLはMarkdownリンク化せずそのまま表示すること', () => {
       const urlWithText = 'https://example.com 詳細はこちら';
-      const embed1 = DiscordService.formatRemindEmbed({
+      const embed1 = DiscordFormatter.formatRemindEmbed({
         brand: 'SideM',
         eventName: 'LIVE',
         applyName: '一般',
@@ -423,7 +448,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
       expect(embed1.fields.find(f => f.name === '申込方法').value).toBe(urlWithText);
 
       const urlWithAngleBracket = 'https://example.com/a>b';
-      const embed2 = DiscordService.formatRemindEmbed({
+      const embed2 = DiscordFormatter.formatRemindEmbed({
         brand: 'SideM',
         eventName: 'LIVE',
         applyName: '一般',

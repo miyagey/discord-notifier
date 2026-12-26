@@ -9,37 +9,6 @@
 const CalendarService = {
 
   /**
-   * 未登録イベントを Google カレンダーへ登録し、スプレッドシートへIDを書き戻す（一括同期処理）
-   * @param {EventDto[]} unregisteredEvents - 未登録イベントDTO配列
-   * @returns {number} 登録成功件数
-   */
-  syncEventsToSheet(unregisteredEvents) {
-    if (!unregisteredEvents || unregisteredEvents.length === 0) {
-      Logger.log("新しく登録するカレンダーイベントはありませんでした。");
-      return 0;
-    }
-
-    const registeredEvents = [];
-
-    for (const ev of unregisteredEvents) {
-      const calId = this.createAllDayEvent(ev);
-
-      if (calId) {
-        ev.calendarEventId = calId;
-        SheetService.updateMasterCalendarId(ev.rowIndex, calId);
-        registeredEvents.push(ev);
-      }
-    }
-
-    if (registeredEvents.length > 0) {
-      DiscordService.notifyNewCalendarEvent(registeredEvents);
-      Logger.log(`Discordへ ${registeredEvents.length} 件のカレンダー登録完了通知を送信しました。`);
-    }
-
-    return registeredEvents.length;
-  },
-
-  /**
    * 終日イベントを Google カレンダーに登録する
    * @param {EventDto} event - イベントDTO
    * @returns {string|null} 登録されたイベントID、失敗時は null

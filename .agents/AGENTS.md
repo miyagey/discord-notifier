@@ -63,11 +63,11 @@ AI エージェントがバッチ処理スクリプトを作成・編集する�
 - **Mermaid 描き分け基準**:
   - **交差・折れ曲がりの最小化**: データ・モジュール層を 3 階層（入力/UI ➔ バックエンド/処理 ➔ 外部連携/DB）に明確化し、矢印ラベルに数字（1., 2.等）を付けずデータ通信の内容のみを記述する。
   - **`docs/SYSTEM_SPEC.md` 用（機能・データフロー図）**: 内部コード名（`SheetService` 等）には踏み込まず、ユーザー操作・データストア（シート）・外部通知（Discord/カレンダー）の機能的繋がりを描画する。
-  - **`docs/ARCHITECTURE.md` 用（モジュール・レイヤー構造図）**: `spreadsheet/` 配下のファイル構造（`Webアプリ.js`, `定期通知バッチ.js`, `SheetService`, `DiscordService`, `CalendarService`）に対応する層構造と依存関係（呼び出し方向）を明示する。
+  - **`docs/ARCHITECTURE.md` 用（モジュール・レイヤー構造図）**: `spreadsheet/` 配下のファイル構造（`Webアプリ.js`, `定期通知バッチ.js`, `EventRegistrationService`, `ImportService`, `SheetService`, `CalendarService`, `DiscordService`, `DiscordFormatter`, `ドメインルール.js`, `イベント照合.js`）に対応する層構造と依存関係（呼び出し方向）を明示する。
 
 ### 2.8 テスト適用範囲の制限
 - オーケストレーション層（`定期通知バッチ.js` のメイン関数等）に対する単体テストコードは作成しない（モック肥大化防止）。
-- 単体テスト（Vitest）は `共通関数.js` や `Discord操作.js`（Embedフォーマッター）、`SheetService` の純粋データ整形ロジックに集中して作成すること。
+- 単体テスト（Vitest）は `共通関数.js`、`ドメインルール.js`、`イベント照合.js`、`Discord通知整形.js`、`Discord操作.js`、`CalendarService`、`EventRegistrationService`、`ImportService`、`SheetService` の純粋ロジック・サービス層に集中して作成すること。
 
 ### 2.9 ドキュメント自動更新手順
 - コード変更・リファクタリングを実施した場合は、必ず対になる `docs/ARCHITECTURE.md` または `docs/SYSTEM_SPEC.md` の記述・Mermaid図を同時に更新すること。
@@ -85,13 +85,17 @@ AI エージェントがバッチ処理スクリプトを作成・編集する�
 - **チャンネル名サニタイズ**: Discord チャンネル作成時は、HTTP 400（不正文字・文字数超過）を防止するため、必ず `DiscordService.sanitizeChannelName` によるサニタイズ（小文字化・記号除去・ハイフン区切り・99文字制限）を通すこと。
 - **外部 ID の即時永続化**: カレンダー予定（`calendarEventId`）や Discord チャンネル（`discordChannelId`）等の外部リソースを動的作成した場合は、生成成功直後に必ずスプレッドシートの該当レコード（専用列）へ書き戻し（永続化）を行うこと。
 
-### 2.13 サービス層および共通関数の設計規約
-- **共通関数の配置基準**:
-  - 特定の外部API（Discord, Calendar, Spreadsheet）に依存しない、純粋なデータ変換・フォーマット処理（日付のフォーマット、タイトルの文字列結合など）は必ず `共通関数.js` に配置すること。
-  - `DiscordService` や `CalendarService` などの外部サービス用モジュール内に、汎用的な文字列整形関数を持たせてはならない。
+### 2.13 サービス層・整形層・ドメイン層・共通関数の設計規約
+- **ファイルの配置基準**:
+  - 特定の外部API（Discord, Calendar, Spreadsheet）および業務ドメインに依存しない、純粋なデータ変換・フォーマット・基礎検証処理（日付のフォーマット、タイトルの文字列結合など）は必ず `spreadsheet/共通関数.js` に配置すること。
+  - ステータス計算、定期バッチ抽出条件（締切・先着・リセール・入金・未登録カレンダー）、Discord チャンネルオプション規則などの業務判定ロジックは `spreadsheet/ドメインルール.js` に、重複照合ロジックは `spreadsheet/イベント照合.js` に配置すること。
+  - Discord 向け Embed 整形および `REMIND_CONFIGS` は `spreadsheet/Discord通知整形.js` (`DiscordFormatter`) に配置し、I/O（通信・OGP取得・シート操作）を含めないこと。
+  - 外部サービス層（`SheetService`, `CalendarService`, `DiscordService`）は各自の外部リソース操作・通信のみに限定し、汎用文字列整形や他インフラ層の操作（例: `CalendarService` 内からのシート書き戻しや Discord 通知）を持たせてはならない。
 - **イベントDTO受け渡しの原則**:
-  - オーケストレーション層（`Webアプリ.js`, `定期通知バッチ.js`）でタイトル文字列や日付範囲文字列（`dateStr`）などの表示用データを事前生成してはならない。
-  - サービス層（`CalendarService`, `DiscordService`）は、基本情報を持つイベントオブジェクト（DTO: `{ eventId, brand, eventName, startDate, endDate, venue, description }`）を引数として直接受け取り、必要な加工は各サービス内部で共通関数を用いて行うこと。
+  - オーケストレーション層（`Webアプリ.js`, `定期通知バッチ.js`）やアプリケーション層（`EventRegistrationService`）でタイトル文字列や日付範囲文字列（`dateStr`）などの表示用データを事前生成してはならない。
+  - サービス層・整形層（`CalendarService`, `DiscordService`, `DiscordFormatter`）は、基本情報を持つイベントオブジェクト（DTO: `{ id, brand, eventName, startDate, endDate, location, description }`）を引数として直接受け取り、必要な加工は各モジュール内部で共通関数を用いて行うこと。
+- **GAS グローバル名前空間制約**:
+  - 新規ファイルのトップレベルでは他ファイルの定数を参照せず、必ず関数内または getter 内で参照すること（ファイル読込順に依存させない）。
 
 ### 2.14 後方互換用エイリアス・不要なフォールバックコードの原則禁止
 - メソッドの統合やリファクタリング、仕様変更を行う際、**後方互換用のエイリアスメソッド（旧関数名から新関数名への委譲）や旧仕様用のフォールバック分岐を原則として追加してはならない**。

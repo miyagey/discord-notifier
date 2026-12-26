@@ -77,10 +77,10 @@ function registerEventsToCalendar() {
     // 1. 未登録イベント一覧を取得
     const unregisteredEvents = SheetService.fetchUnregisteredCalendarEvents();
 
-    // 2. カレンダー登録およびスプレッドシートへのID書き戻しを一貫実行（同期処理）
-    const registeredCount = CalendarService.syncEventsToSheet(unregisteredEvents);
+    // 2. カレンダー登録・スプレッドシートへのID書き戻し・完了通知を実行
+    const result = EventRegistrationService.syncUnregisteredCalendarEvents(unregisteredEvents);
 
-    Logger.log(`カレンダー同期処理が完了しました（登録件数: ${registeredCount}件）`);
+    Logger.log(`カレンダー同期処理が完了しました（登録件数: ${result.registeredCount}件）`);
   } catch (e) {
     logError("registerEventsToCalendar (カレンダー自動登録処理)", e);
   }
