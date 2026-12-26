@@ -119,3 +119,51 @@
  * @property {string[]} warnings - 警告・エラーメッセージ一覧
  */
 
+/**
+ * イベント登録サービス: イベント新規登録パラメータ
+ * @typedef {Object} RegisterEventParams
+ * @property {EventDto} event - 登録対象イベントDTO
+ * @property {DiscordChannelOption} [discordChannel] - Discordチャンネル作成・共有オプション
+ * @property {boolean} [notify=true] - カレンダー登録後にDiscord通知を行うか
+ * @property {string|null} [sharedChannelId=null] - 呼び出し元で解決済みの共有元DiscordチャンネルID
+ */
+
+/**
+ * イベント登録サービス: イベント新規登録結果
+ * @typedef {Object} RegisterEventResult
+ * @property {boolean} success - シート登録および事前検証の成否
+ * @property {string|null} eventId - 作成されたイベントID (EV-xxx)
+ * @property {string|null} calendarEventId - 作成されたGoogleカレンダーイベントID
+ * @property {string|null} discordChannelId - 作成または共有されたDiscordチャンネルID
+ * @property {EventDto} [event] - 採番ID・チャンネルIDを反映した登録後イベントDTO
+ * @property {string} [error] - 失敗時のエラーメッセージ
+ * @property {string[]} warnings - カレンダー・チャンネル・通知等の警告メッセージ一覧
+ */
+
+/**
+ * イベント登録サービス: イベント更新結果
+ * @typedef {Object} UpdateEventResult
+ * @property {boolean} success - シート更新の成否
+ * @property {'updated' | 'recreated' | 'failed'} calendarSync - Googleカレンダー同期結果
+ * @property {string|null} calendarEventId - 同期・再作成されたGoogleカレンダーイベントID
+ * @property {string} [error] - 失敗時のエラーメッセージ
+ * @property {string[]} warnings - 同期失敗等の警告メッセージ一覧
+ */
+
+/**
+ * イベント登録サービス: 申込新規登録パラメータ
+ * @typedef {Object} RegisterApplicationParams
+ * @property {ApplicationDto|ImportApplicationInput} application - 登録対象申込情報
+ * @property {EventDto} [parentEvent] - 紐づく親イベントDTO（指定時は eventId / brand / eventName を優先）
+ * @property {boolean} [notify=true] - 登録後にDiscord通知を行うか
+ */
+
+/**
+ * イベント登録サービス: 申込新規登録結果
+ * @typedef {Object} RegisterApplicationResult
+ * @property {boolean} success - シート登録の成否
+ * @property {string|null} applyId - 作成された申込ID (AP-xxx)
+ * @property {string} [error] - 失敗時のエラーメッセージ
+ * @property {string[]} warnings - 登録・通知失敗等の警告メッセージ一覧
+ */
+

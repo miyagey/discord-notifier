@@ -188,7 +188,11 @@ function createImportContext(options = {}) {
     }
   };
 
-  const ImportService = loadGasScripts(context, ['外部取込API.js', 'Webアプリ.js'], 'ImportService');
+  const ImportService = loadGasScripts(
+    context,
+    ['イベント登録サービス.js', '外部取込API.js', 'Webアプリ.js'],
+    'ImportService'
+  );
 
   return {
     context,
@@ -196,6 +200,7 @@ function createImportContext(options = {}) {
     doPost: context.doPost,
     createEvent: context.createEvent,
     updateEvent: context.updateEvent,
+    createApplication: context.createApplication,
     SheetService,
     CalendarService,
     DiscordService,
@@ -598,6 +603,21 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
 
     expect(env.SheetService.fetchEvents).not.toHaveBeenCalled();
     expect(env.SheetService.insertEvent).not.toHaveBeenCalled();
+  });
+
+  it('doPost(e) で未認証かつボディ空・不正JSONの場合でも validation_error ではなく unauthorized を返すこと', () => {
+    const env = createImportContext({ token: VALID_TOKEN });
+
+    const emptyNoAuth = JSON.parse(env.doPost({}).getContent());
+    expect(emptyNoAuth.success).toBe(false);
+    expect(emptyNoAuth.result).toBe('unauthorized');
+
+    const badJsonWrongAuth = JSON.parse(env.doPost({
+      parameter: { token: 'wrong-token' },
+      postData: { contents: '{invalid-json' }
+    }).getContent());
+    expect(badJsonWrongAuth.success).toBe(false);
+    expect(badJsonWrongAuth.result).toBe('unauthorized');
   });
 
   it('doPost(e) に不正な JSON が渡された場合は validation_error を返すこと', () => {
