@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
-import fs from 'fs';
-import path from 'path';
-import vm from 'vm';
+import { loadGasScripts } from './helpers/gasLoader.js';
 
 let DiscordService;
 let testContext;
@@ -55,15 +53,7 @@ beforeAll(() => {
     }
   };
 
-  const commonJsPath = path.resolve(__dirname, '../spreadsheet/共通関数.js');
-  const commonJsContent = fs.readFileSync(commonJsPath, 'utf8');
-
-  const discordJsPath = path.resolve(__dirname, '../spreadsheet/Discord操作.js');
-  const discordJsContent = fs.readFileSync(discordJsPath, 'utf8');
-
-  vm.createContext(testContext);
-  vm.runInContext(commonJsContent, testContext);
-  DiscordService = vm.runInContext(`${discordJsContent};\nDiscordService;`, testContext);
+  DiscordService = loadGasScripts(testContext, ['Discord操作.js'], 'DiscordService');
 });
 
 describe('Discord操作.js (フォーマッター・メッセージ生成) の単体テスト', () => {

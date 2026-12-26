@@ -15,14 +15,19 @@ flowchart TD
         WebApp["Webアプリ.js<br>（doGet / doPost / API ハンドラー）"]
     end
 
-    subgraph ServiceLayer ["2. ドメイン・サービス層 (ビジネスロジック)"]
-        ImportService["ImportService (外部取込API.js)<br>認証・検証・重複判定・登録制御"]
+    subgraph ServiceLayer ["2. サービス層 (外部連携・登録制御)"]
+        ImportService["ImportService (外部取込API.js)<br>認証・検証・排他制御・登録制御"]
         SheetService["SheetService (スプレッドシート操作.js)<br>データ抽出・列隠蔽・DTO生成"]
         CalendarService["CalendarService (カレンダー操作.js)<br>カレンダー同期・予定取得"]
         DiscordService["DiscordService (Discord操作.js)<br>チャンネル自動生成・メッセージ整形・送信"]
     end
 
-    subgraph ExternalLayer ["3. 外部連携・データストア層"]
+    subgraph DomainLayer ["3. ドメイン層 (純粋業務ロジック)"]
+        EventMatch["イベント照合.js<br>重複判定・照合用正規化・日付範囲判定"]
+        DomainRules["ドメインルール.js<br>ステータス計算・チャンネルオプション規則"]
+    end
+
+    subgraph ExternalLayer ["4. 外部連携・データストア層"]
         GSheet["Google スプレッドシート<br>(イベントマスター / 申し込み管理)"]
         GCal["Google カレンダー API"]
         Discord["Discord (Webhook / Bot REST API)"]
@@ -36,10 +41,15 @@ flowchart TD
     WebApp -->|"イベント登録"| CalendarService
     WebApp -->|"チャンネル作成・通知要求"| DiscordService
     WebApp -->|"外部取込 (doPost)"| ImportService
+    WebApp -->|"オプション検証・解決"| DomainRules
 
-    ImportService -->|"重複照合・登録"| SheetService
+    ImportService -->|"登録・参照"| SheetService
     ImportService -->|"予定登録"| CalendarService
     ImportService -->|"チャンネル作成・通知"| DiscordService
+    ImportService -->|"重複照合・正規化"| EventMatch
+    ImportService -->|"オプション検証・解決"| DomainRules
+
+    SheetService -->|"ステータス計算"| DomainRules
 
     SheetService <-->|"SpreadsheetApp API"| GSheet
     CalendarService <-->|"CalendarApp API"| GCal
@@ -51,11 +61,12 @@ flowchart TD
 | レイヤー | 主要ファイル / オブジェクト | 責務・役割 |
 | :--- | :--- | :--- |
 | **オーケストレーション層** | `spreadsheet/定期通知バッチ.js`<br>`spreadsheet/Webアプリ.js`<br>`spreadsheet/メンテナンススクリプト.js` | 処理全体のフロー制御に専念する。<br>・定期バッチ: データの抽出指示 ➔ フォーマット指示 ➔ 送信指示<br>・Webアプリ: リクエスト受付 (`doGet` / `doPost`) ➔ 各層の呼び出し（カレンダー・チャンネル作成・外部取込等） ➔ レスポンス返却<br>・メンテナンス: 手動実行用のデータ移行・一括補正フロー制御 |
-| **外部取込制御層** | `spreadsheet/外部取込API.js`<br>(`ImportService`) | 外部監視エージェントからの `upsertEventApplications` リクエストに対し、トークン認証・入力検証・`LockService` 排他制御・自然キー重複判定・ハイブリッド登録フロー制御を担当。 |
+| **外部取込制御層** | `spreadsheet/外部取込API.js`<br>(`ImportService`) | 外部監視エージェントからの `upsertEventApplications` リクエストに対し、トークン認証・入力検証・`LockService` 排他制御・ハイブリッド登録フロー制御を担当（重複判定は `イベント照合.js` へ委譲）。 |
+| **ドメイン層 (Domain)** | `spreadsheet/イベント照合.js`<br>`spreadsheet/ドメインルール.js` | 外部APIに依存しない純粋な業務ルールを担当。<br>・`イベント照合.js`: 既存イベント・申込の重複判定（`matchExistingEvent`, `classifyApplications`）、日付範囲判定（`isOverlappingDate`, `isNearOrOverlappingDate`）、照合用正規化（`normalizeEventMatchText`, `normalizeMethodForMatch`, `normalizeUrlForMatch`, `extractNormalizedUrlSetKey`）<br>・`ドメインルール.js`: ステータス計算（`calculateEventStatus`, `calculateApplicationStatus`）、Discord チャンネルオプション規則（`DISCORD_CHANNEL_MODES`, `validateDiscordChannelOption`, `normalizeDiscordChannelOption`, `resolveSharedDiscordChannel`） |
 | **データアクセス層** | `spreadsheet/スプレッドシート操作.js`<br>(`SheetService`) | スプレッドシートのシート構造・列インデックス（`MASTER_COL`, `APPLY_COL`）を隠蔽し、データの取得・保存を行う。<br>外部層に対しては名前付きプロパティのモデルオブジェクト（DTO）を返す。 |
 | **メッセージ / プレゼンテーション層** | `spreadsheet/Discord操作.js`<br>(`DiscordService` & フォーマッター) | ・Discord Webhook へのメッセージ（本文・リッチ Embed）整形・送信。<br>・設定駆動（`REMIND_CONFIGS`）によるリマインド通知（締切・先着・リセール・入金）の一元送信（`sendRemindNotification`）、新規申込・カレンダー登録・明日の予定通知における Embed カード生成（`formatRemindEmbed`, `formatCalendarEventEmbed`）、および説明欄 URL からの OGP 画像取得・展開（`fetchOgpImage`）。<br>・Discord Bot REST API によるイベントテキストチャンネル動的生成（サニタイズ・トピック設定・初回Embed投稿）。<br>・Bot REST API 汎用クライアント（`fetchDiscordApi`）による安全なHTTP通信・プロキシ対応・認証ヘッダーカプセル化。 |
 | **外部リソース連携層** | `spreadsheet/カレンダー操作.js`<br>(`CalendarService`) | Google カレンダー等の外部サービスへの接続・イベント作成（末尾 `(システム登録)` 付与）・予定取得・イベント更新時の予定同期（削除済みや未設定時は再作成）・既存予定タイトル更新を担当する。 |
-| **共通関数層 (Utilities / Formatters)** | `spreadsheet/共通関数.js` | 特定の外部APIに依存しない、純粋なデータ変換・フォーマット処理（`formatDateRange`, `formatBrandEventTitle`, `appendCalendarSystemSuffix`, `formatCalendarEventTitle`, `cleanDescriptionText`, `extractFirstUrl`, `extractOgpImageUrl`, `normalizeEventMatchText`, `normalizeUrlForMatch`, `extractNormalizedUrlSetKey`, `validateDiscordChannelOption`, `normalizeDiscordChannelOption`, `resolveSharedDiscordChannel`, 日付計算、ステータス判定等）を担当。<br>オーケストレーション層および各サービス層から共通して参照される。 |
+| **共通関数層 (Utilities / Formatters)** | `spreadsheet/共通関数.js` | 特定の外部APIおよび業務ドメインに依存しない、基礎的なデータ変換・フォーマット・検証部品（`formatDateJST`, `formatDateRange`, `formatBrandEventTitle`, `appendCalendarSystemSuffix`, `formatCalendarEventTitle`, `formatEventTimeRange`, `cleanDescriptionText`, `extractFirstUrl`, `extractOgpImageUrl`, `isValidDateString`, `isValidDatetimeString`, `isValidHttpUrl`, `sanitizeSheetCellValue`, `hasDisallowedControlChars`, `logError`）を担当。<br>オーケストレーション層・サービス層・ドメイン層から共通して参照される。 |
 | **型定義層 (Type Definitions)** | `spreadsheet/型定義.js` | JSDoc の `@typedef` を用いて、システム全体で受け渡される DTO（`EventDto`, `ApplicationDto`, `DiscordChannelOption`, `RemindType`, `RemindConfigDto` 等）のスキーマを一元管理する。 |
 | **共通設定・定数** | `spreadsheet/設定値.js` | 環境変数・Webhook URL・Bot トークンなどの設定値やプロパティ取得を集中管理する。 |
 

@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import fs from 'fs';
-import path from 'path';
-import vm from 'vm';
+import { loadGasScripts } from './helpers/gasLoader.js';
 
 let formatDateJST;
 let formatDateRange;
@@ -58,11 +56,7 @@ beforeAll(() => {
     }
   };
 
-  const commonJsPath = path.resolve(__dirname, '../spreadsheet/共通関数.js');
-  const commonJsContent = fs.readFileSync(commonJsPath, 'utf8');
-
-  vm.createContext(context);
-  vm.runInContext(commonJsContent, context);
+  loadGasScripts(context);
 
   formatDateJST = context.formatDateJST;
   formatDateRange = context.formatDateRange;

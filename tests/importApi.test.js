@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import fs from 'fs';
-import path from 'path';
-import vm from 'vm';
+import { loadGasScripts } from './helpers/gasLoader.js';
 
 function createImportContext(options = {}) {
   const eventsStore = (options.events || []).map(ev => ({ ...ev }));
@@ -190,14 +188,7 @@ function createImportContext(options = {}) {
     }
   };
 
-  const commonJs = fs.readFileSync(path.resolve(__dirname, '../spreadsheet/共通関数.js'), 'utf8');
-  const importJs = fs.readFileSync(path.resolve(__dirname, '../spreadsheet/外部取込API.js'), 'utf8');
-  const webAppJs = fs.readFileSync(path.resolve(__dirname, '../spreadsheet/Webアプリ.js'), 'utf8');
-
-  vm.createContext(context);
-  vm.runInContext(commonJs, context);
-  const ImportService = vm.runInContext(`${importJs};\nImportService;`, context);
-  vm.runInContext(webAppJs, context);
+  const ImportService = loadGasScripts(context, ['外部取込API.js', 'Webアプリ.js'], 'ImportService');
 
   return {
     context,
