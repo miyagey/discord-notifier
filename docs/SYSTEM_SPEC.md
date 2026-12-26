@@ -45,7 +45,7 @@ flowchart TB
 
 ## 2. データエンティティ定義（スプレッドシート）
 
-スプレッドシートはデータストアとして機能し、データアクセス層（`SheetService`）が列構造を隠蔽して外部層にエンティティオブジェクト（DTO）を提供します。
+スプレッドシートはデータストアとして機能し、データアクセス層（`EventRepository / ApplicationRepository`）が列構造を隠蔽して外部層にエンティティオブジェクト（DTO）を提供します。
 
 ### 2.1 イベントエンティティ (`EventMaster`)
 「イベントマスター」シートで管理されるイベント基本情報です。
@@ -105,11 +105,11 @@ flowchart TB
 ```
 
 > [!NOTE]
-> スプレッドシート上の列インデックス（0始まり）はすべて `spreadsheet/スプレッドシート操作.js` 内の定数（`MASTER_COL`, `APPLY_COL`）としてカプセル化されており、プログラムが列位置に直接依存することはありません。
+> スプレッドシート上の列インデックス（0始まり）はすべて `spreadsheet/infrastructure/イベントリポジトリ.js・申込リポジトリ.js` 内の定数（`MASTER_COL`, `APPLY_COL`）としてカプセル化されており、プログラムが列位置に直接依存することはありません。
 
 ---
 
-## 3. Webアプリ仕様 (`spreadsheet/Webアプリ.js`)
+## 3. Webアプリ仕様 (`spreadsheet/interface/Webアプリ.js`)
 
 Google Apps Script の Webアプリ機能（HTML Service）を用いた Single Page Application (SPA) です。
 
@@ -146,7 +146,7 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
   - 新規登録・編集フォームともに「保存すると」欄で保存時の動作（登録／更新・カレンダー同期・Discordチャンネルの扱い、編集時はDiscordチャンネル名が変更されないこと）を表示する。
   - 編集保存後はカレンダー同期結果（同期完了・再作成・同期失敗）をトーストで通知する。
 
-### 3.4 外部取込 API 仕様 (`doPost` / `spreadsheet/外部取込API.js`)
+### 3.4 外部取込 API 仕様 (`doPost` / `spreadsheet/application/外部取込API.js`)
 
 外部の監視エージェント（Muse 等）から JSON リクエストでイベント・申込を一括登録する HTTP POST エンドポイントです（ハイブリッド方式）。
 
@@ -170,7 +170,7 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
   - **既存イベント一致時**: 未登録の申込のみ自動追加（`application_added`）。すべて重複時は `duplicate`。一部申込の登録失敗時は `partial_success`、全件失敗時は `internal_error`（失敗申込は `skippedApplications` に `insert_failed` として記録）。
   - **新規イベント時**:
     - `require_approval`（デフォルト）: 登録せず `candidate_detected` を返却（承認後に `create` で再送）。
-    - `create`: 二重化防止のため先に `SheetService` へイベント挿入を実行し（失敗時は外部リソースを作らず `internal_error`）、成功後に `CalendarService`（予定作成・ID書き戻し・通知）、`DiscordService`（`options.discordChannel.mode` に応じたチャンネル作成・共有・スキップ）、申込登録を一貫実行。外部APIの `null` / `false` 返却時は `warnings` へ記録。申込一部または全件失敗時は `partial_success` を返却。
+    - `create`: 二重化防止のため先に `EventRepository / ApplicationRepository` へイベント挿入を実行し（失敗時は外部リソースを作らず `internal_error`）、成功後に `CalendarClient`（予定作成・ID書き戻し・通知）、`DiscordClient`（`options.discordChannel.mode` に応じたチャンネル作成・共有・スキップ）、申込登録を一貫実行。外部APIの `null` / `false` 返却時は `warnings` へ記録。申込一部または全件失敗時は `partial_success` を返却。
     - `skip`: 登録せず `skipped` を返却。
 - **`dryRun: true`**: シート・Discord・カレンダーを一切変更せず、判定結果のみを返却（新規イベント作成予定時は `createdEvent: false`, `wouldCreateEvent: true`）。
 - **レスポンス `discordChannelId`**: 作成または共有された Discord チャンネル ID（`none` 時や未作成時は `null`）。
@@ -178,12 +178,12 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
 
 ---
 
-## 4. 定期通知バッチ仕様 (`spreadsheet/定期通知バッチ.js`)
+## 4. 定期通知バッチ仕様 (`spreadsheet/interface/定期通知バッチ.js`)
 
 時間主導型トリガーによって定期実行されるバッチ処理群です。
 
 ### 4.1 バッチジョブ一覧
-メイン関数（オーケストレーション層）は一本道のフロー制御のみを行い、対象件数の判定や0件時のログ出力・送信スキップ処理はすべて各サービス層（`DiscordService`, `CalendarService`）内部で実行されます。
+メイン関数（オーケストレーション層）は一本道のフロー制御のみを行い、対象件数の判定や0件時のログ出力・送信スキップ処理はすべて各サービス層（`DiscordClient`, `CalendarClient`）内部で実行されます。
 
 | 関数名 | 実行タイミング (推奨) | 抽出条件 | 通知先 Webhook | 対象なし時の挙動（サービス層内部判定） |
 | :--- | :--- | :--- | :--- | :--- |

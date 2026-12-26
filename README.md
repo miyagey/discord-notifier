@@ -46,10 +46,10 @@ Google Apps Script (GAS) を活用し、チケット申込・イベントスケ�
     ├── appsscript.json       # GAS マニフェスト (Webアプリ設定含む)
     ├── Webアプリ.js          # Webアプリ公開 (doGet) & フロントエンド向け RPC API
     ├── 定期通知バッチ.js     # 定期リマインド・カレンダー同期オーケストレーション
-    ├── スプレッドシート操作.js # SheetService: 列インデックス隠蔽 & データアクセス
-    ├── カレンダー操作.js     # CalendarService: Google カレンダー同期・更新処理
+    ├── infrastructure/イベントリポジトリ.js・申込リポジトリ.js # EventRepository / ApplicationRepository: 列インデックス隠蔽 & データアクセス
+    ├── カレンダー操作.js     # CalendarClient: Google カレンダー同期・更新処理
     ├── 外部取込API.js        # ImportService: 外部取込 HTTP POST API (upsertEventApplications)
-    ├── Discord操作.js        # DiscordService: メッセージフォーマット & Webhook / Bot API 送信
+    ├── Discord操作.js        # DiscordClient: メッセージフォーマット & Webhook / Bot API 送信
     ├── 型定義.js             # JSDoc DTO 型定義
     ├── 設定値.js             # 外部連携URL・プロパティキー等の定数管理
     ├── 共通関数.js           # 日付フォーマット・共通バリデーション・エラーロガー

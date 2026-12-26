@@ -49,12 +49,12 @@ function createCalendarContext(options = {}) {
     }
   };
 
-  const CalendarService = loadGasScripts(context, ['カレンダー操作.js'], 'CalendarService');
+  const CalendarClient = loadGasScripts(context, ['infrastructure/カレンダークライアント.js'], 'CalendarClient');
 
-  return { CalendarService, calendar, createdEvents };
+  return { CalendarClient, calendar, createdEvents };
 }
 
-describe('CalendarService.syncUpdatedEvent の単体テスト', () => {
+describe('CalendarClient.syncUpdatedEvent の単体テスト', () => {
   it('既存予定のタイトル（サフィックス付き）・終日日程（終了日は翌日）・会場・概要を更新すること', () => {
     const mockCalEvent = {
       setTitle: vi.fn(),
@@ -66,7 +66,7 @@ describe('CalendarService.syncUpdatedEvent の単体テスト', () => {
       events: { 'cal-123': mockCalEvent }
     });
 
-    const result = env.CalendarService.syncUpdatedEvent({
+    const result = env.CalendarClient.syncUpdatedEvent({
       calendarEventId: 'cal-123',
       brand: '学マス',
       eventName: '初星学園ライブ',
@@ -94,7 +94,7 @@ describe('CalendarService.syncUpdatedEvent の単体テスト', () => {
   it('カレンダーIDが未設定の場合は新規に再作成し recreated と新IDを返すこと', () => {
     const env = createCalendarContext();
 
-    const result = env.CalendarService.syncUpdatedEvent({
+    const result = env.CalendarClient.syncUpdatedEvent({
       calendarEventId: '',
       brand: 'シャニ',
       eventName: '単日公演',
@@ -113,7 +113,7 @@ describe('CalendarService.syncUpdatedEvent の単体テスト', () => {
   it('既存予定が見つからない（削除済み）場合は新規に再作成し recreated と新IDを返すこと', () => {
     const env = createCalendarContext({ events: {} });
 
-    const result = env.CalendarService.syncUpdatedEvent({
+    const result = env.CalendarClient.syncUpdatedEvent({
       calendarEventId: 'deleted-cal-id',
       brand: 'デレ',
       eventName: '削除済み公演',
@@ -130,7 +130,7 @@ describe('CalendarService.syncUpdatedEvent の単体テスト', () => {
   it('カレンダー操作で例外が発生した場合は failed を返すこと', () => {
     const env = createCalendarContext({ throwOnGetEventById: true });
 
-    const result = env.CalendarService.syncUpdatedEvent({
+    const result = env.CalendarClient.syncUpdatedEvent({
       calendarEventId: 'err-cal-id',
       brand: 'SideM',
       eventName: 'エラー公演',

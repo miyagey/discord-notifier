@@ -5,9 +5,9 @@ import vm from 'vm';
 const SPREADSHEET_DIR = path.resolve(__dirname, '../../spreadsheet');
 
 export const BASE_GAS_FILES = [
-  '共通関数.js',
-  'ドメインルール.js',
-  'イベント照合.js'
+  'shared/共通関数.js',
+  'domain/ドメインルール.js',
+  'domain/イベント照合.js'
 ];
 
 /**
@@ -16,7 +16,7 @@ export const BASE_GAS_FILES = [
  * 指定された追加ファイルを読み込む。
  * @param {Object} context - vm グローバルコンテキスト
  * @param {string[]} [extraFiles=[]] - 追加で読み込む spreadsheet/ 配下のファイル名配列
- * @param {string} [returnExpr] - 最後に評価して返す式（例: 'DiscordService'）
+ * @param {string} [returnExpr] - 最後に評価して返す式（例: 'DiscordClient'）
  * @returns {*} returnExpr 指定時はその評価結果、未指定時は context
  */
 export function loadGasScripts(context, extraFiles = [], returnExpr) {

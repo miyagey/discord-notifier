@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { loadGasScripts } from './helpers/gasLoader.js';
 
-let DiscordService;
+let DiscordClient;
 let DiscordFormatter;
 let testContext;
 
@@ -54,10 +54,10 @@ beforeAll(() => {
     }
   };
 
-  [DiscordService, DiscordFormatter] = loadGasScripts(
+  [DiscordClient, DiscordFormatter] = loadGasScripts(
     testContext,
-    ['Discord通知整形.js', 'Discord操作.js'],
-    '[DiscordService, DiscordFormatter]'
+    ['infrastructure/Discord通知整形.js', 'infrastructure/Discordクライアント.js'],
+    '[DiscordClient, DiscordFormatter]'
   );
 });
 
@@ -66,7 +66,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
     it('イベントDTO配列を受け取り、正しく Embed 形式でカレンダー通知を送信すること', () => {
       let sentWebhook = '';
       let sentPayload = null;
-      DiscordService.sendNotification = (webhook, payload) => {
+      DiscordClient.sendNotification = (webhook, payload) => {
         sentWebhook = webhook;
         sentPayload = payload;
       };
@@ -90,7 +90,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         }
       ];
 
-      DiscordService.notifyNewCalendarEvent(events);
+      DiscordClient.notifyNewCalendarEvent(events);
 
       expect(sentWebhook).toBe('https://discord.com/api/webhooks/test-calendar');
       expect(sentPayload.content).toBe('## 🆕 Googleカレンダーに新しいイベントを登録したよ！');
@@ -113,7 +113,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
     });
 
     it('10件を超えるイベントがある場合、10件ごとにチャンク分割され2回目以降のcontentに「(続き)」が付くこと', () => {
-      const spySend = vi.spyOn(DiscordService, 'sendNotification').mockImplementation(() => {});
+      const spySend = vi.spyOn(DiscordClient, 'sendNotification').mockImplementation(() => {});
 
       const events = Array.from({ length: 15 }, (_, i) => ({
         brand: '学マス',
@@ -122,7 +122,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         endDate: '2026-12-01'
       }));
 
-      DiscordService.notifyNewCalendarEvent(events);
+      DiscordClient.notifyNewCalendarEvent(events);
 
       expect(spySend).toHaveBeenCalledTimes(2);
 
@@ -139,7 +139,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
 
     it('説明欄にURLが含まれる場合、notifyNewCalendarEvent が OGP画像を取得して embed.image に展開すること', () => {
       let sentPayload = null;
-      DiscordService.sendNotification = (webhook, payload) => {
+      DiscordClient.sendNotification = (webhook, payload) => {
         sentPayload = payload;
       };
       testContext.UrlFetchApp.fetch = () => ({
@@ -147,7 +147,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         getContentText: () => '<html><head><meta property="og:image" content="https://example.com/ogp-banner.jpg"></head></html>'
       });
 
-      DiscordService.notifyNewCalendarEvent([
+      DiscordClient.notifyNewCalendarEvent([
         {
           brand: '学マス',
           eventName: '初星フェス',
@@ -164,14 +164,14 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
 
     it('event が null または空配列の場合は送信をスキップすること', () => {
       let called = false;
-      DiscordService.sendNotification = () => {
+      DiscordClient.sendNotification = () => {
         called = true;
       };
 
-      DiscordService.notifyNewCalendarEvent(null);
+      DiscordClient.notifyNewCalendarEvent(null);
       expect(called).toBe(false);
 
-      DiscordService.notifyNewCalendarEvent([]);
+      DiscordClient.notifyNewCalendarEvent([]);
       expect(called).toBe(false);
     });
   });
@@ -180,7 +180,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
     it('申込DTOを受け取り、正しくEmbed形式でDiscordへ通知すること', () => {
       let sentWebhook = '';
       let sentPayload = null;
-      DiscordService.sendNotification = (webhook, payload) => {
+      DiscordClient.sendNotification = (webhook, payload) => {
         sentWebhook = webhook;
         sentPayload = payload;
       };
@@ -194,7 +194,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         method: 'https://example.com/apply'
       };
 
-      DiscordService.notifyNewApplication(appData);
+      DiscordClient.notifyNewApplication(appData);
 
       expect(sentWebhook).toBe('https://discord.com/api/webhooks/test-apply');
       expect(sentPayload.content).toBe('## 🆕 新しいチケット申込が登録されたよ！');
@@ -214,11 +214,11 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
 
     it('application が null または未指定の場合は送信をスキップすること', () => {
       let called = false;
-      DiscordService.sendNotification = () => {
+      DiscordClient.sendNotification = () => {
         called = true;
       };
 
-      DiscordService.notifyNewApplication(null);
+      DiscordClient.notifyNewApplication(null);
       expect(called).toBe(false);
     });
   });
@@ -462,26 +462,26 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
   describe('sendRemindNotification', () => {
     it('未定義の種別が渡された場合に例外を投げること', () => {
       expect(() => {
-        DiscordService.sendRemindNotification('UNKNOWN_TYPE', []);
+        DiscordClient.sendRemindNotification('UNKNOWN_TYPE', []);
       }).toThrow('未定義のリマインド種別です');
     });
 
     it('0件の場合に空メッセージ通知またはログ出力が正しく実行されること', () => {
-      const spySend = vi.spyOn(DiscordService, 'sendNotification').mockImplementation(() => {});
+      const spySend = vi.spyOn(DiscordClient, 'sendNotification').mockImplementation(() => {});
       const spyLog = vi.spyOn(testContext.Logger, 'log').mockImplementation(() => {});
 
       // APPLY: emptyMessage あり
-      DiscordService.sendRemindNotification('APPLY', []);
+      DiscordClient.sendRemindNotification('APPLY', []);
       expect(spySend).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('本日締切のチケット申込はありません！'));
 
       // PAYMENT: emptyLog あり
-      DiscordService.sendRemindNotification('PAYMENT', []);
+      DiscordClient.sendRemindNotification('PAYMENT', []);
       expect(spyLog).toHaveBeenCalledWith('本日入金締切のチケットはありませんでした。');
 
       // FIRST_COME: 0件時は何もしない
       spySend.mockClear();
       spyLog.mockClear();
-      DiscordService.sendRemindNotification('FIRST_COME', []);
+      DiscordClient.sendRemindNotification('FIRST_COME', []);
       expect(spySend).not.toHaveBeenCalled();
       expect(spyLog).not.toHaveBeenCalled();
 
@@ -490,7 +490,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
     });
 
     it('アイテムが存在する場合に各アイテムが独立したEmbedカードになり、contentにタイトルとWebアプリリンクが配置されること', () => {
-      const spySend = vi.spyOn(DiscordService, 'sendNotification').mockImplementation(() => {});
+      const spySend = vi.spyOn(DiscordClient, 'sendNotification').mockImplementation(() => {});
 
       const items = [
         {
@@ -507,7 +507,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         }
       ];
 
-      DiscordService.sendRemindNotification('APPLY', items);
+      DiscordClient.sendRemindNotification('APPLY', items);
 
       expect(spySend).toHaveBeenCalledWith(
         expect.any(String),
@@ -525,7 +525,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
     });
 
     it('10件を超える場合、10件ごとにチャンク分割され2回目以降のcontentに「(続き)」が付くこと', () => {
-      const spySend = vi.spyOn(DiscordService, 'sendNotification').mockImplementation(() => {});
+      const spySend = vi.spyOn(DiscordClient, 'sendNotification').mockImplementation(() => {});
 
       const items = Array.from({ length: 15 }, (_, i) => ({
         brand: '学マス',
@@ -534,7 +534,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         endDatetime: '2026-11-20 23:59'
       }));
 
-      DiscordService.sendRemindNotification('APPLY', items);
+      DiscordClient.sendRemindNotification('APPLY', items);
 
       expect(spySend).toHaveBeenCalledTimes(2);
 
@@ -555,7 +555,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
     it('EventDto[] 配列を受け取り、正しくEmbed形式でメッセージ送信を呼び出すこと', () => {
       let sentWebhook = '';
       let sentPayload = null;
-      DiscordService.sendNotification = (webhook, payload) => {
+      DiscordClient.sendNotification = (webhook, payload) => {
         sentWebhook = webhook;
         sentPayload = payload;
       };
@@ -571,7 +571,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         }
       ];
 
-      DiscordService.notifyTomorrowEvents(events);
+      DiscordClient.notifyTomorrowEvents(events);
 
       const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
       const expectedTitle = `## 📅 明日 ${testContext.formatDateJST(tomorrow, 'MM/dd(E)')} の予定リスト`;
@@ -592,25 +592,25 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
 
     it('イベント配列が空の場合は「明日の予定はありません。」とテキスト送信すること', () => {
       let sentMessage = '';
-      DiscordService.sendNotification = (webhook, message) => {
+      DiscordClient.sendNotification = (webhook, message) => {
         sentMessage = message;
       };
 
-      DiscordService.notifyTomorrowEvents([]);
+      DiscordClient.notifyTomorrowEvents([]);
       expect(sentMessage).toContain('## 📅 明日');
       expect(sentMessage).toContain('明日の予定はありません。');
     });
 
     it('events が null または未指定の場合は送信をスキップすること', () => {
       let called = false;
-      DiscordService.sendNotification = () => {
+      DiscordClient.sendNotification = () => {
         called = true;
       };
 
-      DiscordService.notifyTomorrowEvents(null);
+      DiscordClient.notifyTomorrowEvents(null);
       expect(called).toBe(false);
 
-      DiscordService.notifyTomorrowEvents();
+      DiscordClient.notifyTomorrowEvents();
       expect(called).toBe(false);
     });
   });
@@ -618,37 +618,37 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
   describe('sanitizeChannelName', () => {
     it('ブランド名とイベント名から安全な小文字ハイフン区切りのチャンネル名を生成すること', () => {
       const raw = '【学マス】LIVE TOUR -標-';
-      const result = DiscordService.sanitizeChannelName(raw);
+      const result = DiscordClient.sanitizeChannelName(raw);
       expect(result).toBe('学マス-live-tour-標');
     });
 
     it('スペース、スラッシュ、アンダースコアがハイフンに置換されること', () => {
       const raw = 'ミリオン 10th / Act_4';
-      const result = DiscordService.sanitizeChannelName(raw);
+      const result = DiscordClient.sanitizeChannelName(raw);
       expect(result).toBe('ミリオン-10th-act-4');
     });
 
     it('記号（! ? 「」『』等）が除去・ハイフン区切りされること', () => {
       const raw = '【シャニ】春爛漫!?「夢見草」ツアー!!';
-      const result = DiscordService.sanitizeChannelName(raw);
+      const result = DiscordClient.sanitizeChannelName(raw);
       expect(result).toBe('シャニ-春爛漫-夢見草-ツアー');
     });
 
     it('先頭・末尾のハイフンおよび連続ハイフンが集約・除去されること', () => {
       const raw = '---【SideM】--3rd--LIVE---';
-      const result = DiscordService.sanitizeChannelName(raw);
+      const result = DiscordClient.sanitizeChannelName(raw);
       expect(result).toBe('sidem-3rd-live');
     });
 
     it('100文字を超える場合は99文字以内にトリミングされること', () => {
       const longName = 'a'.repeat(120);
-      const result = DiscordService.sanitizeChannelName(longName);
+      const result = DiscordClient.sanitizeChannelName(longName);
       expect(result.length).toBeLessThanOrEqual(99);
     });
 
     it('空文字列やnullが渡された場合はデフォルトチャンネル名を返すこと', () => {
-      expect(DiscordService.sanitizeChannelName('')).toBe('event-channel');
-      expect(DiscordService.sanitizeChannelName(null)).toBe('event-channel');
+      expect(DiscordClient.sanitizeChannelName('')).toBe('event-channel');
+      expect(DiscordClient.sanitizeChannelName(null)).toBe('event-channel');
     });
   });
 
@@ -666,7 +666,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         };
       };
 
-      const result = DiscordService.fetchDiscordApi('/users/@me', { method: 'get' });
+      const result = DiscordClient.fetchDiscordApi('/users/@me', { method: 'get' });
 
       expect(requestedUrl).toBe('https://discord.com/api/v10/users/@me');
       expect(requestedOptions.method).toBe('get');
@@ -689,7 +689,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         };
       };
 
-      DiscordService.fetchDiscordApi('/guilds/123');
+      DiscordClient.fetchDiscordApi('/guilds/123');
       expect(requestedUrl).toBe('https://my-proxy.example.com/api/v10/guilds/123');
 
       testContext.PROXY_BASE_URL = originalProxy;
@@ -706,7 +706,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         };
       };
 
-      const res = DiscordService.fetchDiscordApi('/channels', {
+      const res = DiscordClient.fetchDiscordApi('/channels', {
         method: 'post',
         payload: { name: 'test-channel' }
       });
@@ -723,7 +723,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         getContentText: () => JSON.stringify({ message: 'Invalid Form Body', code: 50035 })
       });
 
-      const res = DiscordService.fetchDiscordApi('/guilds/123/channels', { method: 'post' });
+      const res = DiscordClient.fetchDiscordApi('/guilds/123/channels', { method: 'post' });
 
       expect(res.success).toBe(false);
       expect(res.status).toBe(400);
@@ -739,7 +739,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         called = true;
       };
 
-      const res = DiscordService.fetchDiscordApi('/users/@me');
+      const res = DiscordClient.fetchDiscordApi('/users/@me');
       expect(res).toBeNull();
       expect(called).toBe(false);
 
@@ -781,7 +781,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         description: '出演：浅倉 透/樋口円香/福丸 小糸/市川 雛菜'
       };
 
-      const channelId = DiscordService.createEventChannel(eventObj);
+      const channelId = DiscordClient.createEventChannel(eventObj);
 
       expect(channelId).toBe('987654321012345678');
       expect(requestedUrl).toContain('/guilds/mock-guild-id/channels');
@@ -804,7 +804,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
       const originalToken = testContext.DISCORD_BOT_TOKEN;
       testContext.DISCORD_BOT_TOKEN = '';
 
-      const result = DiscordService.createEventChannel({ brand: '学マス', eventName: '初星公演' });
+      const result = DiscordClient.createEventChannel({ brand: '学マス', eventName: '初星公演' });
       expect(result).toBeNull();
 
       testContext.DISCORD_BOT_TOKEN = originalToken;
@@ -831,7 +831,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
         description: '特記事項メモ'
       };
 
-      DiscordService.sendFirstMessageToChannel('112233445566778899', eventData);
+      DiscordClient.sendFirstMessageToChannel('112233445566778899', eventData);
 
       expect(sentUrl).toContain('/channels/112233445566778899/messages');
       expect(sentPayload).not.toBeNull();
@@ -850,10 +850,10 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
 
   describe('sendEmbedsNotification', () => {
     it('10件以下のEmbedを一度で送信し、タイトルとサブタイトルをcontentに設定すること', () => {
-      const spySend = vi.spyOn(DiscordService, 'sendNotification').mockImplementation(() => {});
+      const spySend = vi.spyOn(DiscordClient, 'sendNotification').mockImplementation(() => {});
 
       const embeds = [{ title: 'Embed 1' }, { title: 'Embed 2' }];
-      DiscordService.sendEmbedsNotification('https://example.com/webhook', {
+      DiscordClient.sendEmbedsNotification('https://example.com/webhook', {
         headerTitle: '## タイトル',
         subTitle: '補足テキスト',
         embeds
@@ -869,10 +869,10 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
     });
 
     it('10件を超える場合に10件ずつ分割送信し、2回目以降に (続き) が付くこと', () => {
-      const spySend = vi.spyOn(DiscordService, 'sendNotification').mockImplementation(() => {});
+      const spySend = vi.spyOn(DiscordClient, 'sendNotification').mockImplementation(() => {});
 
       const embeds = Array.from({ length: 12 }, (_, i) => ({ title: `Embed ${i + 1}` }));
-      DiscordService.sendEmbedsNotification('https://example.com/webhook', {
+      DiscordClient.sendEmbedsNotification('https://example.com/webhook', {
         headerTitle: '## タイトル',
         embeds
       });
@@ -891,13 +891,13 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
     });
 
     it('embeds が空または null の場合は何もしないこと', () => {
-      const spySend = vi.spyOn(DiscordService, 'sendNotification').mockImplementation(() => {});
+      const spySend = vi.spyOn(DiscordClient, 'sendNotification').mockImplementation(() => {});
 
-      DiscordService.sendEmbedsNotification('https://example.com/webhook', {
+      DiscordClient.sendEmbedsNotification('https://example.com/webhook', {
         headerTitle: '## タイトル',
         embeds: []
       });
-      DiscordService.sendEmbedsNotification('https://example.com/webhook', {
+      DiscordClient.sendEmbedsNotification('https://example.com/webhook', {
         headerTitle: '## タイトル',
         embeds: null
       });
@@ -912,7 +912,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
       const originalProxy = testContext.PROXY_BASE_URL;
       testContext.PROXY_BASE_URL = 'https://proxy.example.workers.dev';
 
-      const result = DiscordService.resolveProxyUrl('https://discord.com/api/webhooks/123/xyz');
+      const result = DiscordClient.resolveProxyUrl('https://discord.com/api/webhooks/123/xyz');
       expect(result).toBe('https://proxy.example.workers.dev/api/webhooks/123/xyz');
 
       testContext.PROXY_BASE_URL = originalProxy;
@@ -922,7 +922,7 @@ describe('Discord操作.js (フォーマッター・メッセージ生成) の�
       const originalProxy = testContext.PROXY_BASE_URL;
       testContext.PROXY_BASE_URL = '';
 
-      const result = DiscordService.resolveProxyUrl('https://discord.com/api/webhooks/123/xyz');
+      const result = DiscordClient.resolveProxyUrl('https://discord.com/api/webhooks/123/xyz');
       expect(result).toBe('https://discord.com/api/webhooks/123/xyz');
 
       testContext.PROXY_BASE_URL = originalProxy;

@@ -2,9 +2,9 @@
   "name": "discord-notifier",
   "version": "1.0.0",
   "description": "",
-  "main": "spreadsheet/定期通知バッチ.js",
+  "main": "spreadsheet/interface/定期通知バッチ.js",
   "scripts": {
-    "lint": "node --check spreadsheet/*.js",
+    "lint": "find spreadsheet -name '*.js' -print0 | xargs -0 -n1 node --check",
     "test": "vitest run",
     "test:watch": "vitest",
     "push": "cd spreadsheet && clasp push",

@@ -8,7 +8,7 @@ function createRegistrationContext(options = {}) {
   let nextApNum = options.nextApNum || (appsStore.length + 1);
   const logs = [];
 
-  const SheetService = {
+  const sheetMock = {
     fetchEvents: vi.fn(() => eventsStore.map(ev => ({ ...ev }))),
     insertEvent: vi.fn((data, calId) => {
       if (options.failInsertEvent) throw new Error('insertEvent boom');
@@ -55,7 +55,7 @@ function createRegistrationContext(options = {}) {
     })
   };
 
-  const CalendarService = {
+  const CalendarClient = {
     createAllDayEvent: vi.fn((data) => {
       if (options.failCalendar) throw new Error('calendar boom');
       if (options.returnNullCalendar) return null;
@@ -70,7 +70,7 @@ function createRegistrationContext(options = {}) {
     })
   };
 
-  const DiscordService = {
+  const DiscordClient = {
     notifyNewCalendarEvent: vi.fn(() => {
       if (options.failNotifyCalendar) throw new Error('notifyCal boom');
     }),
@@ -85,9 +85,10 @@ function createRegistrationContext(options = {}) {
   };
 
   const context = {
-    SheetService,
-    CalendarService,
-    DiscordService,
+    EventRepository: sheetMock,
+    ApplicationRepository: sheetMock,
+    CalendarClient,
+    DiscordClient,
     Logger: { log: vi.fn((msg) => logs.push(String(msg))) },
     console,
     Date,
@@ -104,7 +105,7 @@ function createRegistrationContext(options = {}) {
 
   const EventRegistrationService = loadGasScripts(
     context,
-    ['イベント登録サービス.js', 'Webアプリ.js'],
+    ['application/イベント登録サービス.js', 'interface/Webアプリ.js'],
     'EventRegistrationService'
   );
 
@@ -113,9 +114,10 @@ function createRegistrationContext(options = {}) {
     createEvent: context.createEvent,
     updateEvent: context.updateEvent,
     createApplication: context.createApplication,
-    SheetService,
-    CalendarService,
-    DiscordService,
+    EventRepository: sheetMock,
+    ApplicationRepository: sheetMock,
+    CalendarClient,
+    DiscordClient,
     eventsStore,
     appsStore,
     logs
@@ -127,28 +129,28 @@ describe('EventRegistrationService 単体テスト', () => {
     it('シート → カレンダー → ID書き戻し → 通知 → Discordチャンネル → ID書き戻し の順で実行すること', () => {
       const order = [];
       const env = createRegistrationContext({ nextEvNum: 10 });
-      env.SheetService.insertEvent.mockImplementationOnce((data) => {
+      env.EventRepository.insertEvent.mockImplementationOnce((data) => {
         order.push('insertEvent');
         const id = 'EV-010';
         env.eventsStore.push({ id, ...data, calendarEventId: '' });
         return id;
       });
-      env.CalendarService.createAllDayEvent.mockImplementationOnce((ev) => {
+      env.CalendarClient.createAllDayEvent.mockImplementationOnce((ev) => {
         order.push('createAllDayEvent');
         return `cal-${ev.id}`;
       });
-      env.SheetService.updateCalendarEventId.mockImplementationOnce((id, calId) => {
+      env.EventRepository.updateCalendarEventId.mockImplementationOnce((id, calId) => {
         order.push('updateCalendarEventId');
         return true;
       });
-      env.DiscordService.notifyNewCalendarEvent.mockImplementationOnce(() => {
+      env.DiscordClient.notifyNewCalendarEvent.mockImplementationOnce(() => {
         order.push('notifyNewCalendarEvent');
       });
-      env.DiscordService.createEventChannel.mockImplementationOnce((ev) => {
+      env.DiscordClient.createEventChannel.mockImplementationOnce((ev) => {
         order.push('createEventChannel');
         return `ch-${ev.id}`;
       });
-      env.SheetService.updateDiscordChannelId.mockImplementationOnce(() => {
+      env.EventRepository.updateDiscordChannelId.mockImplementationOnce(() => {
         order.push('updateDiscordChannelId');
         return true;
       });
@@ -196,8 +198,8 @@ describe('EventRegistrationService 単体テスト', () => {
       expect(res.discordChannelId).toBeNull();
       expect(res.error).toBe('insertEvent boom');
       expect(res.warnings[0]).toContain('シートへのイベント書き込みが失敗しました');
-      expect(env.CalendarService.createAllDayEvent).not.toHaveBeenCalled();
-      expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
+      expect(env.CalendarClient.createAllDayEvent).not.toHaveBeenCalled();
+      expect(env.DiscordClient.createEventChannel).not.toHaveBeenCalled();
     });
 
     it('カレンダー・Discordチャンネル・通知が失敗しても警告として継続し success: true を返すこと', () => {
@@ -240,10 +242,10 @@ describe('EventRegistrationService 単体テスト', () => {
       });
       expect(shareRes.success).toBe(true);
       expect(shareRes.discordChannelId).toBe('111222333444');
-      expect(env.DiscordService.notifyNewCalendarEvent).not.toHaveBeenCalled();
-      expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
+      expect(env.DiscordClient.notifyNewCalendarEvent).not.toHaveBeenCalled();
+      expect(env.DiscordClient.createEventChannel).not.toHaveBeenCalled();
 
-      env.SheetService.fetchEvents.mockClear();
+      env.EventRepository.fetchEvents.mockClear();
       const preResolvedRes = env.EventRegistrationService.registerEvent({
         event: { brand: 'シャニ', eventName: '事前解決共有', startDate: '2027-05-03' },
         discordChannel: { mode: 'share', shareFromEventId: 'EV-001' },
@@ -252,7 +254,7 @@ describe('EventRegistrationService 単体テスト', () => {
       });
       expect(preResolvedRes.success).toBe(true);
       expect(preResolvedRes.discordChannelId).toBe('999888777666');
-      expect(env.SheetService.fetchEvents).not.toHaveBeenCalled();
+      expect(env.EventRepository.fetchEvents).not.toHaveBeenCalled();
 
       const noneRes = env.EventRegistrationService.registerEvent({
         event: { brand: 'シャニ', eventName: '作成なし', startDate: '2027-05-04' },
@@ -340,9 +342,9 @@ describe('EventRegistrationService 単体テスト', () => {
       const resEmpty = env.EventRegistrationService.syncUnregisteredCalendarEvents([]);
       expect(resEmpty).toEqual({ registeredCount: 0, registeredEvents: [], warnings: [] });
       expect(env.logs).toContain('新しく登録するカレンダーイベントはありませんでした。');
-      expect(env.CalendarService.createAllDayEvent).not.toHaveBeenCalled();
-      expect(env.SheetService.updateMasterCalendarId).not.toHaveBeenCalled();
-      expect(env.DiscordService.notifyNewCalendarEvent).not.toHaveBeenCalled();
+      expect(env.CalendarClient.createAllDayEvent).not.toHaveBeenCalled();
+      expect(env.EventRepository.updateMasterCalendarId).not.toHaveBeenCalled();
+      expect(env.DiscordClient.notifyNewCalendarEvent).not.toHaveBeenCalled();
 
       const resNull = env.EventRegistrationService.syncUnregisteredCalendarEvents(null);
       expect(resNull).toEqual({ registeredCount: 0, registeredEvents: [], warnings: [] });
@@ -356,14 +358,14 @@ describe('EventRegistrationService 単体テスト', () => {
       ];
       const env = createRegistrationContext({ events });
 
-      env.CalendarService.createAllDayEvent.mockImplementation((ev) => {
+      env.CalendarClient.createAllDayEvent.mockImplementation((ev) => {
         order.push(`create:${ev.id}`);
         return `cal-${ev.id}`;
       });
-      env.SheetService.updateMasterCalendarId.mockImplementation((rowIndex, calId) => {
+      env.EventRepository.updateMasterCalendarId.mockImplementation((rowIndex, calId) => {
         order.push(`writeBack:${rowIndex}:${calId}`);
       });
-      env.DiscordService.notifyNewCalendarEvent.mockImplementation((evs) => {
+      env.DiscordClient.notifyNewCalendarEvent.mockImplementation((evs) => {
         order.push(`notify:${evs.length}`);
       });
 
@@ -393,9 +395,9 @@ describe('EventRegistrationService 単体テスト', () => {
       expect(res.registeredCount).toBe(2);
       expect(res.warnings).toHaveLength(1);
       expect(res.warnings[0]).toContain('シート書き戻しに失敗しました (公演1)');
-      expect(env.SheetService.updateMasterCalendarId).toHaveBeenCalledWith(2, 'cal-EV-001');
-      expect(env.SheetService.updateMasterCalendarId).toHaveBeenCalledWith(3, 'cal-EV-002');
-      expect(env.DiscordService.notifyNewCalendarEvent).toHaveBeenCalledTimes(1);
+      expect(env.EventRepository.updateMasterCalendarId).toHaveBeenCalledWith(2, 'cal-EV-001');
+      expect(env.EventRepository.updateMasterCalendarId).toHaveBeenCalledWith(3, 'cal-EV-002');
+      expect(env.DiscordClient.notifyNewCalendarEvent).toHaveBeenCalledTimes(1);
     });
 
     it('createAllDayEvent が null を返したイベントは書き戻し・通知対象から除外すること', () => {
@@ -408,8 +410,8 @@ describe('EventRegistrationService 単体テスト', () => {
 
       expect(res.registeredCount).toBe(0);
       expect(res.registeredEvents).toEqual([]);
-      expect(env.SheetService.updateMasterCalendarId).not.toHaveBeenCalled();
-      expect(env.DiscordService.notifyNewCalendarEvent).not.toHaveBeenCalled();
+      expect(env.EventRepository.updateMasterCalendarId).not.toHaveBeenCalled();
+      expect(env.DiscordClient.notifyNewCalendarEvent).not.toHaveBeenCalled();
     });
   });
 
@@ -430,7 +432,7 @@ describe('EventRegistrationService 単体テスト', () => {
       expect(env.appsStore[0].brand).toBe('SideM');
       expect(env.appsStore[0].applyName).toBe("'=先行受付");
       expect(env.appsStore[0].method).toBe("'+https://example.com");
-      expect(env.DiscordService.notifyNewApplication).toHaveBeenCalledWith(
+      expect(env.DiscordClient.notifyNewApplication).toHaveBeenCalledWith(
         expect.objectContaining({
           eventId: 'EV-010',
           brand: 'SideM',
@@ -450,7 +452,7 @@ describe('EventRegistrationService 単体テスト', () => {
       expect(failSheetRes.success).toBe(false);
       expect(failSheetRes.applyId).toBeNull();
       expect(failSheetRes.warnings[0]).toContain('登録に失敗しました');
-      expect(failSheetEnv.DiscordService.notifyNewApplication).not.toHaveBeenCalled();
+      expect(failSheetEnv.DiscordClient.notifyNewApplication).not.toHaveBeenCalled();
 
       const failNotifyEnv = createRegistrationContext({ failNotifyApplication: true, nextApNum: 5 });
       const failNotifyRes = failNotifyEnv.EventRegistrationService.registerApplication({
