@@ -47,12 +47,24 @@ Google Apps Script (GAS) を活用し、チケット申込・イベントスケ�
     ├── Webアプリ.js          # Webアプリ公開 (doGet) & フロントエンド向け RPC API
     ├── 定期通知バッチ.js     # 定期リマインド・カレンダー同期オーケストレーション
     ├── スプレッドシート操作.js # SheetService: 列インデックス隠蔽 & データアクセス
-    ├── カレンダー操作.js     # CalendarService: Google カレンダー同期処理
-    ├── Discord操作.js        # DiscordService: メッセージフォーマット & Webhook送信
+    ├── カレンダー操作.js     # CalendarService: Google カレンダー同期・更新処理
+    ├── 外部取込API.js        # ImportService: 外部取込 HTTP POST API (upsertEventApplications)
+    ├── Discord操作.js        # DiscordService: メッセージフォーマット & Webhook / Bot API 送信
+    ├── 型定義.js             # JSDoc DTO 型定義
     ├── 設定値.js             # 外部連携URL・プロパティキー等の定数管理
-    ├── 共通関数.js           # 日付フォーマット・共通エラーロガー
+    ├── 共通関数.js           # 日付フォーマット・共通バリデーション・エラーロガー
     └── index.html            # Webアプリ (カンバン / タイムライン) SPA UI
 ```
+
+---
+
+## ✨ 主な機能（Webアプリ & 外部取込API）
+
+- **Webアプリ (`doGet` / `index.html`)**:
+  - イベント新規登録時に Discord チャンネルの扱いを **新規作成 / 作成しない / 既存と共有** の3択で指定可能（「シート登録 → カレンダー → Discord」の順で実行）。
+  - イベント編集保存時は Google カレンダーの予定も自動同期（予定が見つからない・未登録の場合は再作成し、同期結果をトースト表示。Discord チャンネル名は変更されません）。
+- **外部取込API (`doPost` / `upsertEventApplications`)**:
+  - `options.discordChannel` に `{ mode: "create" | "none" | "share", shareFromEventId?: "EV-xxx" }` を指定してチャンネル作成・スキップ・共有を制御でき、レスポンスの `discordChannelId` で結果（作成／共有ID、`none` 時は `null`）を返却します。詳細は [docs/SYSTEM_SPEC.md](docs/SYSTEM_SPEC.md) を参照してください。
 
 ---
 

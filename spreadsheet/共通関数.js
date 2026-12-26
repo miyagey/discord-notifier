@@ -407,3 +407,79 @@ function hasDisallowedControlChars(str) {
   if (typeof str !== 'string') return false;
   return /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(str);
 }
+
+/** Discord チャンネル作成オプションで許可されるモード一覧 */
+const DISCORD_CHANNEL_MODES = ['create', 'none', 'share'];
+
+/**
+ * Discord チャンネルオプションの形式を検証する
+ * @param {DiscordChannelOption|undefined} option - 入力オプション
+ * @param {string} [fieldPrefix='options.discordChannel'] - エラーメッセージ用フィールド名
+ * @returns {string[]} エラーメッセージ配列
+ */
+function validateDiscordChannelOption(option, fieldPrefix = 'options.discordChannel') {
+  const errors = [];
+  if (option === undefined) return errors;
+
+  if (!option || typeof option !== 'object' || Array.isArray(option)) {
+    errors.push(`${fieldPrefix} はオブジェクトである必要があります。`);
+    return errors;
+  }
+
+  if (option.mode !== undefined && !DISCORD_CHANNEL_MODES.includes(option.mode)) {
+    errors.push(`${fieldPrefix}.mode は ${DISCORD_CHANNEL_MODES.join(' / ')} のいずれかである必要があります。`);
+    return errors;
+  }
+
+  const mode = option.mode || 'create';
+  if (mode === 'share') {
+    if (typeof option.shareFromEventId !== 'string' || option.shareFromEventId.trim() === '') {
+      errors.push(`${fieldPrefix}.shareFromEventId は mode="share" 時に必須です。`);
+    }
+  }
+
+  return errors;
+}
+
+/**
+ * Discord チャンネルオプションを正規化する
+ * @param {DiscordChannelOption|undefined} option - 入力オプション
+ * @returns {{ mode: 'create' | 'none' | 'share', shareFromEventId: string }}
+ */
+function normalizeDiscordChannelOption(option) {
+  const mode = (option && option.mode) ? option.mode : 'create';
+  const shareFromEventId = (mode === 'share' && option && typeof option.shareFromEventId === 'string')
+    ? option.shareFromEventId.trim()
+    : '';
+  return { mode, shareFromEventId };
+}
+
+/**
+ * 共有元イベントを既存イベント一覧から解決・検証する
+ * @param {{ mode: 'create' | 'none' | 'share', shareFromEventId: string }} option - 正規化済みオプション
+ * @param {EventDto[]} existingEvents - 既存イベント一覧
+ * @returns {{ valid: boolean, sharedChannelId: string|null, error: string|null }}
+ */
+function resolveSharedDiscordChannel(option, existingEvents) {
+  if (!option || option.mode !== 'share') {
+    return { valid: true, sharedChannelId: null, error: null };
+  }
+
+  const targetId = String(option.shareFromEventId || '').trim();
+  if (!targetId) {
+    return { valid: false, sharedChannelId: null, error: '共有元イベントIDが指定されていません。' };
+  }
+
+  const list = Array.isArray(existingEvents) ? existingEvents : [];
+  const sourceEvent = list.find(ev => String(ev.id || '').trim() === targetId);
+  if (!sourceEvent) {
+    return { valid: false, sharedChannelId: null, error: `共有元イベント (${targetId}) が見つかりません。` };
+  }
+
+  const channelId = sourceEvent.discordChannelId ? String(sourceEvent.discordChannelId).trim() : '';
+  if (!channelId) {
+    return { valid: false, sharedChannelId: null, error: `共有元イベント (${targetId}) に Discord チャンネルが設定されていません。` };
+  }
+
+  return { valid: true, sharedChannelId: channelId, error: null };
+}

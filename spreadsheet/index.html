@@ -937,6 +937,78 @@
       opacity: 1;
       transform: translateX(-50%) translateY(0);
     }
+    .toast.warning {
+      border-color: var(--accent-warning);
+    }
+    .toast.error {
+      border-color: var(--accent-urgent);
+    }
+
+    /* Radio Card Group (Discord channel options) */
+    .radio-option-group {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.45rem;
+    }
+    @media (max-width: 480px) {
+      .radio-option-group {
+        grid-template-columns: 1fr;
+      }
+    }
+    .radio-option {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      padding: 0.5rem 0.6rem;
+      border-radius: 10px;
+      border: 1px solid var(--card-border);
+      background: rgba(15, 23, 42, 0.7);
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .radio-option input[type="radio"] {
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+    .radio-option.selected {
+      background: rgba(99, 102, 241, 0.18);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    /* Save Summary Box */
+    .save-summary-box {
+      background: rgba(99, 102, 241, 0.08);
+      border: 1px solid rgba(99, 102, 241, 0.25);
+      border-radius: 12px;
+      padding: 0.7rem 0.85rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      font-size: 0.78rem;
+    }
+    .save-summary-title {
+      font-weight: 700;
+      color: #c7d2fe;
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .save-summary-list {
+      margin: 0;
+      padding-left: 1.15rem;
+      color: var(--text-main);
+      line-height: 1.5;
+    }
+    .form-hint {
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      line-height: 1.4;
+    }
 
     .empty-state {
       text-align: center;
@@ -1296,6 +1368,41 @@
           <textarea id="efSummary" class="form-textarea" rows="3" placeholder="ツアー情報や配信情報など"></textarea>
         </div>
 
+        <div class="form-group" id="efDiscordChannelGroup">
+          <label class="form-label">Discordチャンネル</label>
+          <div class="radio-option-group" id="efDiscordModeOptions">
+            <label class="radio-option selected" data-mode="create">
+              <input type="radio" name="efDiscordMode" value="create" checked>
+              <span>新規作成</span>
+            </label>
+            <label class="radio-option" data-mode="none">
+              <input type="radio" name="efDiscordMode" value="none">
+              <span>作成しない</span>
+            </label>
+            <label class="radio-option" data-mode="share">
+              <input type="radio" name="efDiscordMode" value="share">
+              <span>既存と共有</span>
+            </label>
+          </div>
+          <div id="efShareSourceGroup" style="display: none; margin-top: 0.45rem;">
+            <label class="form-label" for="efShareFromEventId">共有元イベント <span class="required">*</span></label>
+            <select id="efShareFromEventId" class="form-select" style="margin-top: 0.25rem;">
+              <option value="">共有するイベントを選択してください</option>
+            </select>
+            <div id="efShareEmptyHint" class="form-hint" style="display: none; color: var(--accent-warning); margin-top: 0.25rem;">
+              共有できるDiscordチャンネル付きのイベントがありません
+            </div>
+          </div>
+        </div>
+
+        <div class="save-summary-box" id="efSaveSummaryBox">
+          <div class="save-summary-title">
+            <i data-lucide="info" style="width: 14px; height: 14px;"></i>
+            <span>保存すると</span>
+          </div>
+          <ul class="save-summary-list" id="efSaveSummaryList"></ul>
+        </div>
+
         <div class="form-actions">
           <button type="button" class="btn-secondary" onclick="closeModal('eventFormModal')">キャンセル</button>
           <button type="submit" id="efSubmitBtn" class="btn-primary">
@@ -1309,7 +1416,7 @@
 
   <!-- Toast Element -->
   <div id="toast" class="toast">
-    <i data-lucide="check-circle" style="width: 16px; height: 16px; color: var(--accent-success);"></i>
+    <i id="toastIcon" data-lucide="check-circle" style="width: 16px; height: 16px; color: var(--accent-success);"></i>
     <span id="toastMsg">保存しました</span>
   </div>
 
@@ -1450,6 +1557,13 @@
       document.getElementById('ticketForm').addEventListener('submit', handleTicketFormSubmit);
       document.getElementById('eventForm').addEventListener('submit', handleEventFormSubmit);
 
+      // Event Form: Discord channel mode switcher
+      document.querySelectorAll('input[name="efDiscordMode"]').forEach(radio => {
+        radio.addEventListener('change', () => {
+          updateEventFormDiscordUI();
+        });
+      });
+
       // Modal Background Clicks
       document.querySelectorAll('.modal-backdrop').forEach(backdrop => {
         backdrop.addEventListener('click', (e) => {
@@ -1572,7 +1686,101 @@
         return `<button type="button" class="brand-chip" style="font-size:0.7rem; padding: 2px 8px;" onclick="selectFormBrand('${escapeHtml(b)}')">${escapeHtml(b)}</button>`;
       }).join('');
 
+      // Discordチャンネル選択欄の初期化（新規登録時のみ表示）
+      const discordGroup = document.getElementById('efDiscordChannelGroup');
+      discordGroup.style.display = isEdit ? 'none' : 'flex';
+      if (!isEdit) {
+        const defaultRadio = document.querySelector('input[name="efDiscordMode"][value="create"]');
+        if (defaultRadio) defaultRadio.checked = true;
+        populateShareSourceOptions();
+      } else {
+        document.getElementById('efShareFromEventId').required = false;
+        document.getElementById('efShareFromEventId').value = '';
+      }
+      updateEventFormDiscordUI();
+
       openModal('eventFormModal');
+    }
+
+    function getSelectedDiscordMode() {
+      const checked = document.querySelector('input[name="efDiscordMode"]:checked');
+      return checked ? checked.value : 'create';
+    }
+
+    function populateShareSourceOptions() {
+      const select = document.getElementById('efShareFromEventId');
+      const emptyHint = document.getElementById('efShareEmptyHint');
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const todayMs = today.getTime();
+
+      const shareableEvents = state.events
+        .filter(ev => Boolean(ev.discordChannelId && String(ev.discordChannelId).trim()))
+        .slice()
+        .sort((a, b) => {
+          const aTime = a.startDate ? new Date(a.startDate.replace(/-/g, '/')).getTime() : Number.MAX_SAFE_INTEGER;
+          const bTime = b.startDate ? new Date(b.startDate.replace(/-/g, '/')).getTime() : Number.MAX_SAFE_INTEGER;
+          const aValid = !isNaN(aTime);
+          const bValid = !isNaN(bTime);
+          if (!aValid && !bValid) return 0;
+          if (!aValid) return 1;
+          if (!bValid) return -1;
+          const diff = Math.abs(aTime - todayMs) - Math.abs(bTime - todayMs);
+          if (diff !== 0) return diff;
+          const aUpcoming = aTime >= todayMs ? 0 : 1;
+          const bUpcoming = bTime >= todayMs ? 0 : 1;
+          if (aUpcoming !== bUpcoming) return aUpcoming - bUpcoming;
+          return aTime - bTime;
+        });
+
+      select.innerHTML = '<option value="">共有するイベントを選択してください</option>' + shareableEvents.map(ev => {
+        const brandPrefix = ev.brand ? `【${ev.brand}】` : '';
+        const datePart = ev.startDate
+          ? (ev.endDate && ev.endDate !== ev.startDate ? `${ev.startDate}〜${ev.endDate}` : ev.startDate)
+          : '日程未定';
+        const label = `${brandPrefix}${ev.eventName}（${datePart}）`;
+        return `<option value="${escapeHtml(ev.id)}">${escapeHtml(label)}</option>`;
+      }).join('');
+
+      select.value = '';
+      emptyHint.style.display = shareableEvents.length === 0 ? 'block' : 'none';
+    }
+
+    function updateEventFormDiscordUI() {
+      const isEdit = !!document.getElementById('efEventId').value;
+      const mode = getSelectedDiscordMode();
+
+      document.querySelectorAll('#efDiscordModeOptions .radio-option').forEach(label => {
+        label.classList.toggle('selected', label.dataset.mode === mode);
+      });
+
+      const shareGroup = document.getElementById('efShareSourceGroup');
+      const shareSelect = document.getElementById('efShareFromEventId');
+      const showShare = !isEdit && mode === 'share';
+      shareGroup.style.display = showShare ? 'block' : 'none';
+      shareSelect.required = showShare;
+
+      const summaryList = document.getElementById('efSaveSummaryList');
+      if (isEdit) {
+        summaryList.innerHTML = [
+          '<li>イベントと申込の情報を更新します</li>',
+          '<li>カレンダーの予定を同期します（予定がない場合は再作成）</li>',
+          '<li>Discordチャンネル名は変更されません</li>'
+        ].join('');
+      } else {
+        let discordDesc = 'Discordチャンネルを新規作成します';
+        if (mode === 'none') {
+          discordDesc = 'Discordチャンネルは作成しません';
+        } else if (mode === 'share') {
+          discordDesc = '選んだイベントのDiscordチャンネルを共有します（新しく作成しません）';
+        }
+        summaryList.innerHTML = [
+          '<li>イベントを登録します</li>',
+          '<li>カレンダーに予定を登録します</li>',
+          `<li>${discordDesc}</li>`
+        ].join('');
+      }
     }
 
     function selectFormBrand(brandName) {
@@ -1651,10 +1859,9 @@
     function handleEventFormSubmit(e) {
       e.preventDefault();
       const btn = document.getElementById('efSubmitBtn');
-      btn.disabled = true;
-      btn.innerHTML = '<span>保存中...</span>';
-
       const eventId = document.getElementById('efEventId').value;
+      const isEdit = !!eventId;
+
       const payload = {
         id: eventId,
         brand: document.getElementById('efBrand').value.trim(),
@@ -1665,50 +1872,95 @@
         description: document.getElementById('efSummary').value.trim()
       };
 
+      let selectedDiscordMode = 'create';
+      if (!isEdit) {
+        selectedDiscordMode = getSelectedDiscordMode();
+        if (selectedDiscordMode === 'share') {
+          const shareFromEventId = document.getElementById('efShareFromEventId').value;
+          if (!shareFromEventId) {
+            alert('共有するイベントを選択してください。');
+            return;
+          }
+          payload.discordChannel = { mode: 'share', shareFromEventId };
+        } else {
+          payload.discordChannel = { mode: selectedDiscordMode };
+        }
+      }
+
+      btn.disabled = true;
+      btn.innerHTML = '<span>保存中...</span>';
+
+      const resetBtn = () => {
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="save" style="width: 15px; height: 15px;"></i><span>保存する</span>';
+      };
+
       if (typeof google !== 'undefined' && google.script && google.script.run) {
         const handler = (res) => {
-          btn.disabled = false;
-          btn.innerHTML = '<i data-lucide="save" style="width: 15px; height: 15px;"></i><span>保存する</span>';
+          resetBtn();
           if (res && res.success) {
             closeModal('eventFormModal');
-            showToast(eventId ? 'イベントを更新しました' : 'イベントを登録しました');
+            if (isEdit) {
+              if (res.calendarSync === 'recreated') {
+                showToast('イベントを更新し、カレンダー予定を再作成しました');
+              } else if (res.calendarSync === 'failed') {
+                showToast('イベントは更新しましたが、カレンダー予定の同期に失敗しました', 'warning');
+              } else {
+                showToast('イベントを更新し、カレンダー予定を同期しました');
+              }
+            } else if (selectedDiscordMode === 'share') {
+              showToast('イベントを登録し、Discordチャンネルを共有しました');
+            } else if (selectedDiscordMode === 'none') {
+              showToast('イベントを登録しました');
+            } else {
+              showToast(res.discordChannelId ? 'イベントを登録し、Discordチャンネルを作成しました' : 'イベントを登録しました（Discordチャンネルは未作成）', res.discordChannelId ? 'success' : 'warning');
+            }
             fetchDataFromServer();
           } else {
             alert('保存に失敗しました: ' + (res ? res.error : '不明なエラー'));
           }
         };
 
-        if (eventId) {
+        if (isEdit) {
           google.script.run.withSuccessHandler(handler).withFailureHandler(err => {
-            btn.disabled = false;
+            resetBtn();
             alert(err.message);
           }).updateEvent(payload);
         } else {
           google.script.run.withSuccessHandler(handler).withFailureHandler(err => {
-            btn.disabled = false;
+            resetBtn();
             alert(err.message);
           }).createEvent(payload);
         }
       } else {
         // Mock fallback
         setTimeout(() => {
-          btn.disabled = false;
-          btn.innerHTML = '<i data-lucide="save" style="width: 15px; height: 15px;"></i><span>保存する</span>';
-          if (eventId) {
+          resetBtn();
+          if (isEdit) {
             const idx = state.events.findIndex(e => e.id === eventId);
             if (idx !== -1) {
               state.events[idx] = { ...state.events[idx], ...payload };
             }
+            closeModal('eventFormModal');
+            showToast('イベントを更新し、カレンダー予定を同期しました (モック)');
           } else {
+            let mockChannelId = '';
+            if (selectedDiscordMode === 'share') {
+              const source = state.events.find(ev => ev.id === payload.discordChannel.shareFromEventId);
+              mockChannelId = source ? (source.discordChannelId || '') : '';
+            } else if (selectedDiscordMode === 'create') {
+              mockChannelId = 'mock-ch-' + (state.events.length + 1);
+            }
             payload.id = 'EV-' + String(state.events.length + 1).padStart(3, '0');
             payload.status = '開催前';
+            payload.discordChannelId = mockChannelId;
             state.events.unshift(payload);
             if (payload.brand && !state.brands.includes(payload.brand)) {
               state.brands.push(payload.brand);
             }
+            closeModal('eventFormModal');
+            showToast('イベントを登録しました (モック)');
           }
-          closeModal('eventFormModal');
-          showToast(eventId ? 'イベントを更新しました (モック)' : 'イベントを登録しました (モック)');
           renderApp();
         }, 400);
       }
@@ -2272,14 +2524,30 @@
       document.getElementById(modalId).classList.remove('show');
     }
 
-    function showToast(msg) {
+    let toastTimer = null;
+    function showToast(msg, type = 'success') {
       const toast = document.getElementById('toast');
+      const icon = document.getElementById('toastIcon');
+      toast.classList.remove('warning', 'error');
+      if (type === 'warning') {
+        toast.classList.add('warning');
+        icon.setAttribute('data-lucide', 'alert-triangle');
+        icon.style.color = 'var(--accent-warning)';
+      } else if (type === 'error') {
+        toast.classList.add('error');
+        icon.setAttribute('data-lucide', 'x-circle');
+        icon.style.color = 'var(--accent-urgent)';
+      } else {
+        icon.setAttribute('data-lucide', 'check-circle');
+        icon.style.color = 'var(--accent-success)';
+      }
       document.getElementById('toastMsg').textContent = msg;
       toast.classList.add('show');
       lucide.createIcons();
-      setTimeout(() => {
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
         toast.classList.remove('show');
-      }, 3000);
+      }, type === 'warning' || type === 'error' ? 5000 : 3000);
     }
 
     // ==========================================
@@ -2437,7 +2705,8 @@
           endDate: '2026-10-11',
           location: '武蔵野の森総合スポーツプラザ',
           description: '学園アイドルマスターの記念すべきファーストライブ！',
-          status: '開催前'
+          status: '開催前',
+          discordChannelId: '100000000000000001'
         },
         {
           id: 'EV-002',
@@ -2447,7 +2716,8 @@
           endDate: '2026-11-22',
           location: 'Kアリーナ横浜',
           description: 'シンデレラガールズ単独アリーナツアー',
-          status: '開催前'
+          status: '開催前',
+          discordChannelId: '100000000000000002'
         },
         {
           id: 'EV-003',

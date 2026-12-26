@@ -125,9 +125,9 @@ function getAppData() {
 }
 
 /**
- * イベントの新規登録（カレンダー同期 & Discord通知付き）
- * @param {EventDto} data - イベント入力DTO
- * @returns {Object}
+ * イベントの新規登録（シート登録 → カレンダー同期 → Discordチャンネル処理）
+ * @param {EventDto & { discordChannel?: DiscordChannelOption }} data - イベント入力DTO（Discordチャンネル設定含む）
+ * @returns {{ success: boolean, eventId?: string, discordChannelId?: string|null, error?: string }}
  */
 function createEvent(data) {
   try {
@@ -135,31 +135,55 @@ function createEvent(data) {
       throw new Error('イベント名と開始日は必須項目です。');
     }
 
-    // Google カレンダー同期 & Discord通知（イベントDTOをそのまま渡す）
-    let calId = '';
-    try {
-      calId = CalendarService.createAllDayEvent(data) || '';
+    const channelValidationErrors = validateDiscordChannelOption(data.discordChannel, 'discordChannel');
+    if (channelValidationErrors.length > 0) {
+      throw new Error(channelValidationErrors.join(' '));
+    }
 
+    const discordChannelOpt = normalizeDiscordChannelOption(data.discordChannel);
+    let sharedChannelId = null;
+    if (discordChannelOpt.mode === 'share') {
+      const existingEvents = SheetService.fetchEvents();
+      const shareResolution = resolveSharedDiscordChannel(discordChannelOpt, existingEvents);
+      if (!shareResolution.valid) {
+        throw new Error(shareResolution.error);
+      }
+      sharedChannelId = shareResolution.sharedChannelId;
+    }
+
+    const eventPayload = {
+      ...data,
+      discordChannelId: sharedChannelId || ''
+    };
+
+    // 1. シート登録（失敗時に予定やチャンネルだけ残らないように先に実行）
+    const eventId = SheetService.insertEvent(eventPayload, '');
+    const createdEvent = { ...eventPayload, id: eventId };
+
+    // 2. Google カレンダー同期 & ID書き戻し & 通知
+    try {
+      const calId = CalendarService.createAllDayEvent(createdEvent) || '';
       if (calId) {
-        DiscordService.notifyNewCalendarEvent([data]);
+        SheetService.updateCalendarEventId(eventId, calId);
+        DiscordService.notifyNewCalendarEvent([createdEvent]);
       }
     } catch (calErr) {
       logError('createEvent.calendarSync', calErr);
     }
 
-    const eventId = SheetService.insertEvent(data, calId);
-
-    // Discord テキストチャンネルの自動作成（イベントDTOをそのまま渡す）
+    // 3. Discord チャンネル処理（create: 新規作成 / share: 共有済み / none: 作成しない）
     let discordChannelId = null;
-    try {
-      discordChannelId = DiscordService.createEventChannel({ ...data, id: eventId });
-
-      // 作成成功時、チャンネルIDをスプレッドシートへ書き戻し
-      if (discordChannelId) {
-        SheetService.updateDiscordChannelId(eventId, discordChannelId);
+    if (discordChannelOpt.mode === 'share') {
+      discordChannelId = sharedChannelId;
+    } else if (discordChannelOpt.mode === 'create') {
+      try {
+        discordChannelId = DiscordService.createEventChannel(createdEvent);
+        if (discordChannelId) {
+          SheetService.updateDiscordChannelId(eventId, discordChannelId);
+        }
+      } catch (chErr) {
+        logError('createEvent.createEventChannel', chErr);
       }
-    } catch (chErr) {
-      logError('createEvent.createEventChannel', chErr);
     }
 
     return { success: true, eventId: eventId, discordChannelId: discordChannelId };
@@ -170,17 +194,46 @@ function createEvent(data) {
 }
 
 /**
- * イベント情報の更新
+ * イベント情報の更新（Google カレンダー予定も同期）
  * @param {EventDto} data - イベント更新DTO
- * @returns {Object}
+ * @returns {{ success: boolean, calendarSync?: 'updated' | 'recreated' | 'failed', calendarEventId?: string|null, error?: string }}
  */
 function updateEvent(data) {
   try {
     if (!data || !data.id) {
       throw new Error('イベントIDが指定されていません。');
     }
+
+    const existingEvents = SheetService.fetchEvents();
+    const existingEvent = existingEvents.find(ev => String(ev.id || '').trim() === String(data.id).trim());
+    const savedCalendarEventId = existingEvent ? (existingEvent.calendarEventId || '') : '';
+
     SheetService.updateEventRow(data);
-    return { success: true };
+
+    let calendarSync = 'failed';
+    let calendarEventId = null;
+    try {
+      const syncResult = CalendarService.syncUpdatedEvent({
+        ...data,
+        calendarEventId: savedCalendarEventId
+      });
+      calendarSync = (syncResult && syncResult.status) ? syncResult.status : 'failed';
+      calendarEventId = (syncResult && syncResult.calendarEventId) ? syncResult.calendarEventId : null;
+
+      if (calendarSync === 'recreated' && calendarEventId) {
+        const written = SheetService.updateCalendarEventId(data.id, calendarEventId);
+        if (!written) {
+          logError('updateEvent.updateCalendarEventId', new Error(`カレンダーID書き戻し失敗 (${data.id})`));
+          calendarSync = 'failed';
+        }
+      }
+    } catch (calErr) {
+      logError('updateEvent.calendarSync', calErr);
+      calendarSync = 'failed';
+      calendarEventId = null;
+    }
+
+    return { success: true, calendarSync: calendarSync, calendarEventId: calendarEventId };
   } catch (error) {
     logError('updateEvent', error);
     return { success: false, error: error.message };
