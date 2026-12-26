@@ -26,6 +26,13 @@ function createRegistrationContext(options = {}) {
       if (!target) throw new Error(`イベントID「${data.id}」が見つかりません。`);
       Object.assign(target, data);
     }),
+    updateMasterCalendarId: vi.fn((rowIndex, calId) => {
+      if (options.failUpdateMasterCalendarId && options.failUpdateMasterCalendarId === rowIndex) {
+        throw new Error(`writeBack boom row ${rowIndex}`);
+      }
+      const target = eventsStore.find(e => e.rowIndex === rowIndex);
+      if (target) target.calendarEventId = calId;
+    }),
     updateCalendarEventId: vi.fn((eventId, calId) => {
       if (options.failUpdateCalendarEventId) throw new Error('updateCalId boom');
       if (options.returnFalseUpdateCalendarEventId) return false;
@@ -323,6 +330,86 @@ describe('EventRegistrationService 単体テスト', () => {
       expect(resSheetFail.success).toBe(false);
       expect(resSheetFail.calendarSync).toBe('failed');
       expect(resSheetFail.error).toBe('updateEventRow boom');
+    });
+  });
+
+  describe('syncUnregisteredCalendarEvents', () => {
+    it('未登録イベントが空または null の場合はログ出力のみで終了し外部APIを呼ばないこと', () => {
+      const env = createRegistrationContext();
+
+      const resEmpty = env.EventRegistrationService.syncUnregisteredCalendarEvents([]);
+      expect(resEmpty).toEqual({ registeredCount: 0, registeredEvents: [], warnings: [] });
+      expect(env.logs).toContain('新しく登録するカレンダーイベントはありませんでした。');
+      expect(env.CalendarService.createAllDayEvent).not.toHaveBeenCalled();
+      expect(env.SheetService.updateMasterCalendarId).not.toHaveBeenCalled();
+      expect(env.DiscordService.notifyNewCalendarEvent).not.toHaveBeenCalled();
+
+      const resNull = env.EventRegistrationService.syncUnregisteredCalendarEvents(null);
+      expect(resNull).toEqual({ registeredCount: 0, registeredEvents: [], warnings: [] });
+    });
+
+    it('カレンダー登録成功ごとにIDを書き戻し、完了後に一括で Discord 通知すること', () => {
+      const order = [];
+      const events = [
+        { id: 'EV-001', rowIndex: 2, brand: '学マス', eventName: '公演1', startDate: '2027-05-01' },
+        { id: 'EV-002', rowIndex: 3, brand: 'シャニ', eventName: '公演2', startDate: '2027-05-02' }
+      ];
+      const env = createRegistrationContext({ events });
+
+      env.CalendarService.createAllDayEvent.mockImplementation((ev) => {
+        order.push(`create:${ev.id}`);
+        return `cal-${ev.id}`;
+      });
+      env.SheetService.updateMasterCalendarId.mockImplementation((rowIndex, calId) => {
+        order.push(`writeBack:${rowIndex}:${calId}`);
+      });
+      env.DiscordService.notifyNewCalendarEvent.mockImplementation((evs) => {
+        order.push(`notify:${evs.length}`);
+      });
+
+      const res = env.EventRegistrationService.syncUnregisteredCalendarEvents(events);
+
+      expect(res.registeredCount).toBe(2);
+      expect(res.warnings).toEqual([]);
+      expect(res.registeredEvents.map(e => e.calendarEventId)).toEqual(['cal-EV-001', 'cal-EV-002']);
+      expect(order).toEqual([
+        'create:EV-001',
+        'writeBack:2:cal-EV-001',
+        'create:EV-002',
+        'writeBack:3:cal-EV-002',
+        'notify:2'
+      ]);
+    });
+
+    it('ID書き戻しが失敗しても警告を記録して残りの登録と Discord 通知を継続すること', () => {
+      const events = [
+        { id: 'EV-001', rowIndex: 2, brand: '学マス', eventName: '公演1', startDate: '2027-05-01' },
+        { id: 'EV-002', rowIndex: 3, brand: 'シャニ', eventName: '公演2', startDate: '2027-05-02' }
+      ];
+      const env = createRegistrationContext({ events, failUpdateMasterCalendarId: 2 });
+
+      const res = env.EventRegistrationService.syncUnregisteredCalendarEvents(events);
+
+      expect(res.registeredCount).toBe(2);
+      expect(res.warnings).toHaveLength(1);
+      expect(res.warnings[0]).toContain('シート書き戻しに失敗しました (公演1)');
+      expect(env.SheetService.updateMasterCalendarId).toHaveBeenCalledWith(2, 'cal-EV-001');
+      expect(env.SheetService.updateMasterCalendarId).toHaveBeenCalledWith(3, 'cal-EV-002');
+      expect(env.DiscordService.notifyNewCalendarEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it('createAllDayEvent が null を返したイベントは書き戻し・通知対象から除外すること', () => {
+      const events = [
+        { id: 'EV-001', rowIndex: 2, brand: '学マス', eventName: 'スキップ公演', startDate: '2027-05-01' }
+      ];
+      const env = createRegistrationContext({ events, returnNullCalendar: true });
+
+      const res = env.EventRegistrationService.syncUnregisteredCalendarEvents(events);
+
+      expect(res.registeredCount).toBe(0);
+      expect(res.registeredEvents).toEqual([]);
+      expect(env.SheetService.updateMasterCalendarId).not.toHaveBeenCalled();
+      expect(env.DiscordService.notifyNewCalendarEvent).not.toHaveBeenCalled();
     });
   });
 

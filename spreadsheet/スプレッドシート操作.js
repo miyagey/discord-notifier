@@ -155,44 +155,22 @@ const SheetService = {
    * @returns {ApplicationDto[]}
    */
   fetchDeadlineApplyItems(baseDate = new Date()) {
-    const todayStr = formatDateJST(baseDate, "yyyy-MM-dd");
     const applyData = this.getApplyData();
     if (applyData.length <= 1) return [];
 
-    const items = [];
-    for (let i = 1; i < applyData.length; i++) {
-      const row = applyData[i];
-      const applyId = row[APPLY_COL.APPLY_ID];
-      const eventId = row[APPLY_COL.EVENT_ID];
-      const applyEndDateRaw = row[APPLY_COL.END_DATE];
-      const applyName = row[APPLY_COL.APPLY_NAME] || "";
-
-      if (!applyId || !applyEndDateRaw) continue;
-      if (applyName.includes("先着") || applyName.includes("リセール")) continue;
-
-      const applyEndStr = formatDateJST(applyEndDateRaw, "yyyy-MM-dd");
-      if (applyEndStr !== todayStr) continue;
-
-      // 締切時刻が基準日時より過去の場合はスキップ（時刻考慮）
-      if (new Date(applyEndDateRaw) <= baseDate) continue;
-
-      const brand = String(row[APPLY_COL.BRAND] || "").trim();
-      const eventName = String(row[APPLY_COL.EVENT_NAME] || "").trim();
-      const applyMethod = row[APPLY_COL.APPLY_METHOD] || "";
-      const endDatetime = formatDateJST(applyEndDateRaw, "yyyy-MM-dd HH:mm");
-
-      items.push({
-        id: applyId,
-        eventId: eventId,
-        brand: brand,
-        eventName: eventName,
-        applyName: applyName,
-        endDatetime: endDatetime,
-        method: applyMethod
-      });
-    }
-
-    return items;
+    return applyData
+      .slice(1)
+      .map(row => this.extractApplyFilterItem(row))
+      .filter(item => isDeadlineRemindTarget(item, baseDate))
+      .map(item => ({
+        id: item.id,
+        eventId: item.eventId,
+        brand: item.brand,
+        eventName: item.eventName,
+        applyName: item.applyName,
+        endDatetime: formatDateJST(item.endDate, "yyyy-MM-dd HH:mm"),
+        method: item.method
+      }));
   },
 
   /**
@@ -201,43 +179,22 @@ const SheetService = {
    * @returns {ApplicationDto[]}
    */
   fetchFirstComeApplyItems(baseDate = new Date()) {
-    const tomorrow = new Date(baseDate);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const tomorrowStr = formatDateJST(tomorrow, "yyyy-MM-dd");
-
     const applyData = this.getApplyData();
     if (applyData.length <= 1) return [];
 
-    const items = [];
-    for (let i = 1; i < applyData.length; i++) {
-      const row = applyData[i];
-      const applyId = row[APPLY_COL.APPLY_ID];
-      const eventId = row[APPLY_COL.EVENT_ID];
-      const applyName = row[APPLY_COL.APPLY_NAME] || "";
-      const applyStartDateRaw = row[APPLY_COL.START_DATE];
-
-      if (!applyId || !applyName.includes("先着") || !applyStartDateRaw) continue;
-
-      const applyStartStr = formatDateJST(applyStartDateRaw, "yyyy-MM-dd");
-      if (applyStartStr !== tomorrowStr) continue;
-
-      const brand = String(row[APPLY_COL.BRAND] || "").trim();
-      const eventName = String(row[APPLY_COL.EVENT_NAME] || "").trim();
-      const startDatetime = formatDateJST(applyStartDateRaw, "yyyy-MM-dd HH:mm");
-      const applyMethod = row[APPLY_COL.APPLY_METHOD] || "";
-
-      items.push({
-        id: applyId,
-        eventId: eventId,
-        brand: brand,
-        eventName: eventName,
-        applyName: applyName,
-        startDatetime: startDatetime,
-        method: applyMethod
-      });
-    }
-
-    return items;
+    return applyData
+      .slice(1)
+      .map(row => this.extractApplyFilterItem(row))
+      .filter(item => isFirstComeRemindTarget(item, baseDate))
+      .map(item => ({
+        id: item.id,
+        eventId: item.eventId,
+        brand: item.brand,
+        eventName: item.eventName,
+        applyName: item.applyName,
+        startDatetime: formatDateJST(item.startDate, "yyyy-MM-dd HH:mm"),
+        method: item.method
+      }));
   },
 
   /**
@@ -246,45 +203,22 @@ const SheetService = {
    * @returns {ApplicationDto[]}
    */
   fetchResaleApplyItems(baseDate = new Date()) {
-    const todayStr = formatDateJST(baseDate, "yyyy-MM-dd");
-
     const applyData = this.getApplyData();
     if (applyData.length <= 1) return [];
 
-    const items = [];
-    for (let i = 1; i < applyData.length; i++) {
-      const row = applyData[i];
-      const applyId = row[APPLY_COL.APPLY_ID];
-      const eventId = row[APPLY_COL.EVENT_ID];
-      const applyName = row[APPLY_COL.APPLY_NAME] || "";
-      const applyStartDateRaw = row[APPLY_COL.START_DATE];
-      const applyEndDateRaw = row[APPLY_COL.END_DATE];
-
-      if (!applyId || !applyName.includes("リセール") || !applyStartDateRaw || !applyEndDateRaw) continue;
-
-      const applyStartStr = formatDateJST(applyStartDateRaw, "yyyy-MM-dd");
-      const applyEndStr = formatDateJST(applyEndDateRaw, "yyyy-MM-dd");
-
-      // 受付期間中（開始日 <= 本日 <= 終了日）
-      if (todayStr >= applyStartStr && todayStr <= applyEndStr) {
-        const brand = String(row[APPLY_COL.BRAND] || "").trim();
-        const eventName = String(row[APPLY_COL.EVENT_NAME] || "").trim();
-        const endDatetime = formatDateJST(applyEndDateRaw, "yyyy-MM-dd HH:mm");
-        const applyMethod = row[APPLY_COL.APPLY_METHOD] || "";
-
-        items.push({
-          id: applyId,
-          eventId: eventId,
-          brand: brand,
-          eventName: eventName,
-          applyName: applyName,
-          endDatetime: endDatetime,
-          method: applyMethod
-        });
-      }
-    }
-
-    return items;
+    return applyData
+      .slice(1)
+      .map(row => this.extractApplyFilterItem(row))
+      .filter(item => isResaleRemindTarget(item, baseDate))
+      .map(item => ({
+        id: item.id,
+        eventId: item.eventId,
+        brand: item.brand,
+        eventName: item.eventName,
+        applyName: item.applyName,
+        endDatetime: formatDateJST(item.endDate, "yyyy-MM-dd HH:mm"),
+        method: item.method
+      }));
   },
 
   /**
@@ -293,44 +227,22 @@ const SheetService = {
    * @returns {ApplicationDto[]}
    */
   fetchPaymentApplyItems(baseDate = new Date()) {
-    const todayStr = formatDateJST(baseDate, "yyyy-MM-dd");
-
     const applyData = this.getApplyData();
     if (applyData.length <= 1) return [];
 
-    const items = [];
-    for (let i = 1; i < applyData.length; i++) {
-      const row = applyData[i];
-      const applyId = row[APPLY_COL.APPLY_ID];
-      const eventId = row[APPLY_COL.EVENT_ID];
-      const payEndDateRaw = row[APPLY_COL.PAY_END_DATE];
-      const applyName = row[APPLY_COL.APPLY_NAME] || "";
-
-      if (!applyId || !payEndDateRaw) continue;
-
-      const payEndStr = formatDateJST(payEndDateRaw, "yyyy-MM-dd");
-      if (payEndStr !== todayStr) continue;
-
-      // 締切時刻が基準日時より過去の場合はスキップ（時刻考慮）
-      if (new Date(payEndDateRaw) <= baseDate) continue;
-
-      const brand = String(row[APPLY_COL.BRAND] || "").trim();
-      const eventName = String(row[APPLY_COL.EVENT_NAME] || "").trim();
-      const payEndDatetime = formatDateJST(payEndDateRaw, "yyyy-MM-dd HH:mm");
-      const applyMethod = row[APPLY_COL.APPLY_METHOD] || "";
-
-      items.push({
-        id: applyId,
-        eventId: eventId,
-        brand: brand,
-        eventName: eventName,
-        applyName: applyName,
-        payEndDatetime: payEndDatetime,
-        method: applyMethod
-      });
-    }
-
-    return items;
+    return applyData
+      .slice(1)
+      .map(row => this.extractApplyFilterItem(row))
+      .filter(item => isPaymentRemindTarget(item, baseDate))
+      .map(item => ({
+        id: item.id,
+        eventId: item.eventId,
+        brand: item.brand,
+        eventName: item.eventName,
+        applyName: item.applyName,
+        payEndDatetime: formatDateJST(item.payEndDate, "yyyy-MM-dd HH:mm"),
+        method: item.method
+      }));
   },
 
   /**
@@ -342,30 +254,34 @@ const SheetService = {
     if (!masterSheet) return [];
 
     const data = masterSheet.getDataRange().getValues();
-    const results = [];
+    if (data.length <= 1) return [];
 
-    for (let i = 1; i < data.length; i++) {
-      const row = data[i];
-      const calId = row[MASTER_COL.CAL_ID];
-      const startDateRaw = row[MASTER_COL.START_DATE];
-
-      if (calId || !startDateRaw) continue;
-
-      const startDateStr = formatDateJST(startDateRaw, 'yyyy-MM-dd');
-      const endDateStr = row[MASTER_COL.END_DATE] ? formatDateJST(row[MASTER_COL.END_DATE], 'yyyy-MM-dd') : startDateStr;
-
-      results.push({
-        rowIndex: i + 1, // 1始まりの行番号
+    return data
+      .slice(1)
+      .map((row, idx) => ({
+        rowIndex: idx + 2, // 1始まりの行番号（ヘッダー行を除外しているため +2）
+        calendarEventId: row[MASTER_COL.CAL_ID],
         brand: String(row[MASTER_COL.BRAND] || '').trim(),
         eventName: String(row[MASTER_COL.EVENT_NAME] || '').trim(),
-        startDate: startDateStr,
-        endDate: endDateStr,
+        startDate: row[MASTER_COL.START_DATE],
+        endDate: row[MASTER_COL.END_DATE],
         location: String(row[MASTER_COL.LOCATION] || '').trim(),
         description: String(row[MASTER_COL.SUMMARY] || '').trim()
+      }))
+      .filter(item => isUnregisteredCalendarEvent(item))
+      .map(item => {
+        const startDateStr = formatDateJST(item.startDate, 'yyyy-MM-dd');
+        const endDateStr = item.endDate ? formatDateJST(item.endDate, 'yyyy-MM-dd') : startDateStr;
+        return {
+          rowIndex: item.rowIndex,
+          brand: item.brand,
+          eventName: item.eventName,
+          startDate: startDateStr,
+          endDate: endDateStr,
+          location: item.location,
+          description: item.description
+        };
       });
-    }
-
-    return results;
   },
 
   // ==================================================
@@ -660,6 +576,25 @@ const SheetService = {
   getApplySheet() {
     const ss = this.getSpreadsheet();
     return ss ? ss.getSheetByName("申し込み管理") : null;
+  },
+
+  /**
+   * 申し込み管理シートの行をドメイン抽出判定用オブジェクトへ変換する（内部ヘルパー）
+   * @param {Array<any>} row - シート行配列
+   * @returns {Object}
+   */
+  extractApplyFilterItem(row) {
+    return {
+      id: row[APPLY_COL.APPLY_ID],
+      eventId: row[APPLY_COL.EVENT_ID],
+      brand: String(row[APPLY_COL.BRAND] || '').trim(),
+      eventName: String(row[APPLY_COL.EVENT_NAME] || '').trim(),
+      applyName: row[APPLY_COL.APPLY_NAME] || '',
+      startDate: row[APPLY_COL.START_DATE],
+      endDate: row[APPLY_COL.END_DATE],
+      payEndDate: row[APPLY_COL.PAY_END_DATE],
+      method: row[APPLY_COL.APPLY_METHOD] || ''
+    };
   },
 
   /**
