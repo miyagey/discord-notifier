@@ -102,6 +102,16 @@ const ImportService = {
    */
   executeUpsert(req) {
     const existingEvents = SheetService.fetchEvents();
+    const shareResolution = resolveSharedDiscordChannel(req.options.discordChannel, existingEvents);
+    if (!shareResolution.valid) {
+      return this.buildResponse({
+        success: false,
+        dryRun: req.dryRun,
+        result: 'validation_error',
+        warnings: [shareResolution.error]
+      });
+    }
+
     const matchResult = this.matchExistingEvent(req.event, existingEvents);
 
     if (matchResult.status === 'ambiguous') {
@@ -118,7 +128,8 @@ const ImportService = {
       if (canProceedWithCreate) {
         return this.handleNewEvent(req, {
           candidateEventIds: candidateEventIds,
-          initialWarnings: [`${reason} newEventPolicy="create" のため新規登録を続行しました。`]
+          initialWarnings: [`${reason} newEventPolicy="create" のため新規登録を続行しました。`],
+          sharedChannelId: shareResolution.sharedChannelId
         });
       }
 
@@ -135,7 +146,7 @@ const ImportService = {
       return this.handleMatchedEvent(req, matchResult.event, existingEvents);
     }
 
-    return this.handleNewEvent(req);
+    return this.handleNewEvent(req, { sharedChannelId: shareResolution.sharedChannelId });
   },
 
   /**
@@ -213,7 +224,7 @@ const ImportService = {
   /**
    * 新規イベント時の処理（ポリシー分岐）
    * @param {UpsertEventApplicationsRequest} req
-   * @param {{ candidateEventIds?: string[], initialWarnings?: string[] }} [context]
+   * @param {{ candidateEventIds?: string[], initialWarnings?: string[], sharedChannelId?: string|null }} [context]
    * @returns {UpsertEventApplicationsResponse}
    */
   handleNewEvent(req, context) {
@@ -263,19 +274,25 @@ const ImportService = {
    * 新規イベントと申込一式を登録する
    * 二重化防止のため、シート書き込みを先に行い、成功後にカレンダー・Discord連携を行う。
    * @param {UpsertEventApplicationsRequest} req
-   * @param {{ candidateEventIds?: string[], initialWarnings?: string[] }} [context]
+   * @param {{ candidateEventIds?: string[], initialWarnings?: string[], sharedChannelId?: string|null }} [context]
    * @returns {UpsertEventApplicationsResponse}
    */
   registerNewEventAndApplications(req, context) {
     const candidateEventIds = (context && Array.isArray(context.candidateEventIds)) ? context.candidateEventIds : [];
     const warnings = (context && Array.isArray(context.initialWarnings)) ? context.initialWarnings.slice() : [];
+    const discordChannelOpt = req.options.discordChannel;
+    const sharedChannelId = (discordChannelOpt.mode === 'share' && context && context.sharedChannelId)
+      ? context.sharedChannelId
+      : null;
+
     const sanitizedEventDto = {
       brand: sanitizeSheetCellValue(req.event.brand),
       eventName: sanitizeSheetCellValue(req.event.name),
       startDate: req.event.startDate,
       endDate: req.event.endDate,
       location: sanitizeSheetCellValue(req.event.location),
-      description: sanitizeSheetCellValue(req.event.summary)
+      description: sanitizeSheetCellValue(req.event.summary),
+      discordChannelId: sharedChannelId || ''
     };
 
     // 1. イベントマスターシートへ先に挿入（失敗時に外部予定・チャンネルを残さない）
@@ -290,6 +307,7 @@ const ImportService = {
         dryRun: false,
         result: 'internal_error',
         eventId: null,
+        discordChannelId: null,
         createdEvent: false,
         candidateEventIds: candidateEventIds,
         warnings: warnings
@@ -317,30 +335,34 @@ const ImportService = {
       warnings.push(`カレンダー同期または通知に失敗しました (${eventId}): ${calErr.message}`);
     }
 
-    // 3. Discord テキストチャンネル自動作成 & ID 書き戻し
-    if (req.options.createDiscordChannel) {
-      let discordChannelId = null;
+    // 3. Discord チャンネルの扱い（create: 新規作成 / share: 既存共有 / none: 作成しない）
+    let resultDiscordChannelId = null;
+    if (discordChannelOpt.mode === 'share') {
+      resultDiscordChannelId = sharedChannelId;
+    } else if (discordChannelOpt.mode === 'create') {
+      let createdChannelId = null;
+      let createFailed = false;
       try {
-        discordChannelId = DiscordService.createEventChannel(createdEventDto);
+        createdChannelId = DiscordService.createEventChannel(createdEventDto);
       } catch (chErr) {
+        createFailed = true;
         logError('ImportService.registerNewEvent.createEventChannel', chErr);
         warnings.push(`Discord チャンネル作成に失敗しました (${eventId}): ${chErr.message}`);
       }
 
-      if (req.options.createDiscordChannel && discordChannelId === null) {
-        // createEventChannel が例外を投げずに null を返した場合のみ警告（例外時は上で記録済み）
-        if (!warnings.some(w => w.includes('Discord チャンネル作成に失敗しました'))) {
-          warnings.push(`Discord チャンネルの作成がスキップまたは失敗しました (${eventId})。`);
-        }
-      } else if (discordChannelId) {
+      if (!createFailed && !createdChannelId) {
+        warnings.push(`Discord チャンネルの作成がスキップまたは失敗しました (${eventId})。`);
+      } else if (createdChannelId) {
+        resultDiscordChannelId = createdChannelId;
+        createdEventDto.discordChannelId = createdChannelId;
         try {
-          const updatedCh = SheetService.updateDiscordChannelId(eventId, discordChannelId);
+          const updatedCh = SheetService.updateDiscordChannelId(eventId, createdChannelId);
           if (!updatedCh) {
-            warnings.push(`Discord チャンネル (${discordChannelId}) のシート書き戻しに失敗しました (${eventId})。`);
+            warnings.push(`Discord チャンネル (${createdChannelId}) のシート書き戻しに失敗しました (${eventId})。`);
           }
         } catch (writeBackErr) {
           logError('ImportService.registerNewEvent.updateDiscordChannelId', writeBackErr);
-          warnings.push(`Discord チャンネル (${discordChannelId}) 作成後にシート書き戻しが失敗しました (${eventId}): ${writeBackErr.message}`);
+          warnings.push(`Discord チャンネル (${createdChannelId}) 作成後にシート書き戻しが失敗しました (${eventId}): ${writeBackErr.message}`);
         }
       }
     }
@@ -369,6 +391,7 @@ const ImportService = {
       dryRun: false,
       result: result,
       eventId: eventId,
+      discordChannelId: resultDiscordChannelId,
       createdEvent: true,
       candidateEventIds: candidateEventIds,
       addedApplicationIds: addedIds,
@@ -896,9 +919,7 @@ const ImportService = {
     if (opts.newEventPolicy !== undefined && !IMPORT_ALLOWED_POLICIES.includes(opts.newEventPolicy)) {
       errors.push(`options.newEventPolicy は ${IMPORT_ALLOWED_POLICIES.join(' / ')} のいずれかである必要があります。`);
     }
-    if (opts.createDiscordChannel !== undefined && typeof opts.createDiscordChannel !== 'boolean') {
-      errors.push('options.createDiscordChannel は boolean である必要があります。');
-    }
+    validateDiscordChannelOption(opts.discordChannel, 'options.discordChannel').forEach(e => errors.push(e));
     if (opts.notify !== undefined && typeof opts.notify !== 'boolean') {
       errors.push('options.notify は boolean である必要があります。');
     }
@@ -935,7 +956,7 @@ const ImportService = {
       })),
       options: {
         newEventPolicy: opts.newEventPolicy || 'require_approval',
-        createDiscordChannel: opts.createDiscordChannel !== false,
+        discordChannel: normalizeDiscordChannelOption(opts.discordChannel),
         notify: opts.notify !== false
       }
     };
@@ -985,6 +1006,7 @@ const ImportService = {
       dryRun: Boolean(params.dryRun),
       result: params.result,
       eventId: params.eventId !== undefined ? params.eventId : null,
+      discordChannelId: params.discordChannelId !== undefined ? params.discordChannelId : null,
       createdEvent: Boolean(params.createdEvent),
       wouldCreateEvent: Boolean(params.wouldCreateEvent),
       candidateEventIds: Array.isArray(params.candidateEventIds) ? params.candidateEventIds : [],

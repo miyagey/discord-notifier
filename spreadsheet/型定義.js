@@ -79,10 +79,17 @@
  */
 
 /**
+ * Discord チャンネル作成・共有オプション DTO
+ * @typedef {Object} DiscordChannelOption
+ * @property {'create' | 'none' | 'share'} [mode='create'] - Discordチャンネルの扱い ('create': 新規作成 / 'none': 作成しない / 'share': 既存イベントと共有)
+ * @property {string} [shareFromEventId] - mode='share' 時に必須となる共有元イベントID (例: "EV-025")
+ */
+
+/**
  * 外部取込API オプション DTO
  * @typedef {Object} ImportOptions
  * @property {'require_approval' | 'create' | 'skip'} [newEventPolicy='require_approval'] - 新規イベント時の動作ポリシー
- * @property {boolean} [createDiscordChannel=true] - 新規イベント登録時にDiscordチャンネルを作成するか
+ * @property {DiscordChannelOption} [discordChannel] - 新規イベント登録時のDiscordチャンネル設定（省略時は mode='create'）
  * @property {boolean} [notify=true] - 登録時にDiscord通知を送信するか
  */
 
@@ -103,6 +110,7 @@
  * @property {boolean} dryRun - dryRun フラグ
  * @property {'application_added' | 'candidate_detected' | 'event_created' | 'partial_success' | 'duplicate' | 'ambiguous' | 'skipped' | 'validation_error' | 'unauthorized' | 'lock_timeout' | 'internal_error'} result - 判定・処理結果コード
  * @property {string|null} eventId - 一致または作成されたイベントID (EV-xxx)
+ * @property {string|null} discordChannelId - 作成または共有されたDiscordチャンネルID（none時や未作成時は null）
  * @property {boolean} createdEvent - イベントを実際に新規作成したかどうか（dryRun時は常に false）
  * @property {boolean} wouldCreateEvent - dryRun: true 時に新規イベントを作成する予定かどうか
  * @property {string[]} candidateEventIds - ambiguous 時（および開催期間＋会場一致候補ありで newEventPolicy="create" 続行時）に一致候補となったイベントID一覧

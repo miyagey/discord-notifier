@@ -48,6 +48,62 @@ const CalendarService = {
     const calendar = this.getCalendar();
     if (!calendar || !event) return null;
 
+    const params = this.buildAllDayEventParams(event);
+    const options = {};
+    if (params.location) options.location = params.location;
+    if (params.description) options.description = params.description;
+
+    const calEvent = calendar.createAllDayEvent(params.title, params.startDate, params.endDate, options);
+    const eventId = calEvent.getId();
+    Logger.log(`カレンダー登録成功: ${params.title} (ID: ${eventId})`);
+    return eventId;
+  },
+
+  /**
+   * 既存イベント更新に合わせて Google カレンダーの予定を同期する
+   * カレンダーID未設定または予定が削除済みの場合は新規に再作成する
+   * @param {EventDto} event - 更新後イベントDTO（calendarEventId を含む）
+   * @returns {{ status: 'updated' | 'recreated' | 'failed', calendarEventId: string|null }}
+   */
+  syncUpdatedEvent(event) {
+    const calendar = this.getCalendar();
+    if (!calendar || !event) {
+      return { status: 'failed', calendarEventId: null };
+    }
+
+    try {
+      const calId = event.calendarEventId ? String(event.calendarEventId).trim() : "";
+      if (calId) {
+        const calEvent = calendar.getEventById(calId);
+        if (calEvent) {
+          const params = this.buildAllDayEventParams(event);
+          calEvent.setTitle(params.title);
+          calEvent.setAllDayDates(params.startDate, params.endDate);
+          calEvent.setLocation(params.location);
+          calEvent.setDescription(params.description);
+          Logger.log(`カレンダー予定更新成功: ${params.title} (ID: ${calId})`);
+          return { status: 'updated', calendarEventId: calId };
+        }
+        Logger.log(`カレンダー予定が見つからないため再作成します (旧ID: ${calId})`);
+      }
+
+      const newCalId = this.createAllDayEvent(event);
+      if (!newCalId) {
+        return { status: 'failed', calendarEventId: null };
+      }
+      return { status: 'recreated', calendarEventId: newCalId };
+    } catch (err) {
+      logError('CalendarService.syncUpdatedEvent', err);
+      return { status: 'failed', calendarEventId: null };
+    }
+  },
+
+  /**
+   * 終日イベント登録・更新用のパラメータを構築する（内部ヘルパー）
+   * @param {EventDto} event - イベントDTO
+   * @returns {{ title: string, startDate: Date, endDate: Date, location: string, description: string }}
+   */
+  buildAllDayEventParams(event) {
     const title = formatCalendarEventTitle(event.brand, event.eventName);
     const startDate = new Date(event.startDate);
     const endDate = new Date(event.endDate || event.startDate);
@@ -55,14 +111,13 @@ const CalendarService = {
     // Googleカレンダーの仕様上、終日イベントの終了日は翌日0:00を指定する
     endDate.setDate(endDate.getDate() + 1);
 
-    const options = {};
-    if (event.location) options.location = event.location;
-    if (event.description) options.description = event.description;
-
-    const calEvent = calendar.createAllDayEvent(title, startDate, endDate, options);
-    const eventId = calEvent.getId();
-    Logger.log(`カレンダー登録成功: ${title} (ID: ${eventId})`);
-    return eventId;
+    return {
+      title: title,
+      startDate: startDate,
+      endDate: endDate,
+      location: event.location || "",
+      description: event.description || ""
+    };
   },
 
   /**

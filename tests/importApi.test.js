@@ -29,9 +29,21 @@ function createImportContext(options = {}) {
         location: data.location || '',
         description: data.description || '',
         calendarEventId: calId || '',
-        discordChannelId: ''
+        discordChannelId: data.discordChannelId || ''
       });
       return id;
+    }),
+    updateEventRow: vi.fn((data) => {
+      const target = eventsStore.find(e => e.id === data.id);
+      if (!target) {
+        throw new Error(`イベントID「${data.id}」の行が見つかりません。`);
+      }
+      target.brand = data.brand || '';
+      target.eventName = data.eventName || '';
+      target.startDate = data.startDate || '';
+      target.endDate = data.endDate || target.startDate;
+      target.location = data.location || '';
+      target.description = data.description || '';
     }),
     updateDiscordChannelId: vi.fn((eventId, channelId) => {
       if (options.failUpdateDiscordChannelId) {
@@ -82,6 +94,18 @@ function createImportContext(options = {}) {
         return null;
       }
       return `cal-${data.startDate}`;
+    }),
+    syncUpdatedEvent: vi.fn((data) => {
+      if (options.syncUpdatedEventImpl) {
+        return options.syncUpdatedEventImpl(data);
+      }
+      if (options.failSyncCalendar) {
+        throw new Error('Calendar sync error');
+      }
+      if (data.calendarEventId) {
+        return { status: 'updated', calendarEventId: data.calendarEventId };
+      }
+      return { status: 'recreated', calendarEventId: `cal-recreated-${data.startDate}` };
     })
   };
 
@@ -179,6 +203,8 @@ function createImportContext(options = {}) {
     context,
     ImportService,
     doPost: context.doPost,
+    createEvent: context.createEvent,
+    updateEvent: context.updateEvent,
     SheetService,
     CalendarService,
     DiscordService,
@@ -216,7 +242,7 @@ function createSamplePayload(overrides = {}) {
     ],
     options: {
       newEventPolicy: 'require_approval',
-      createDiscordChannel: true,
+      discordChannel: { mode: 'create' },
       notify: true
     },
     ...overrides
@@ -411,7 +437,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     const payload = createSamplePayload({
       options: {
         newEventPolicy: 'require_approval',
-        createDiscordChannel: true,
+        discordChannel: { mode: 'create' },
         notify: true
       }
     });
@@ -433,7 +459,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     const payload = createSamplePayload({
       options: {
         newEventPolicy: 'create',
-        createDiscordChannel: true,
+        discordChannel: { mode: 'create' },
         notify: true
       }
     });
@@ -490,7 +516,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     const payload = createSamplePayload({
       options: {
         newEventPolicy: 'create',
-        createDiscordChannel: true,
+        discordChannel: { mode: 'create' },
         notify: true
       }
     });
@@ -521,7 +547,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     const payload = createSamplePayload({
       options: {
         newEventPolicy: 'create',
-        createDiscordChannel: true,
+        discordChannel: { mode: 'create' },
         notify: true
       }
     });
@@ -626,7 +652,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     };
     const payload = createSamplePayload({
       applications: [app, { ...app }],
-      options: { newEventPolicy: 'create', createDiscordChannel: true, notify: true }
+      options: { newEventPolicy: 'create', discordChannel: { mode: 'create' }, notify: true }
     });
 
     const res = env.ImportService.handleUpsertEventApplications(payload, VALID_TOKEN);
@@ -652,7 +678,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
         { applyName: '成功する申込', method: 'https://example.com/1' },
         { applyName: '失敗する申込', method: 'https://example.com/2' }
       ],
-      options: { newEventPolicy: 'create', createDiscordChannel: false, notify: false }
+      options: { newEventPolicy: 'create', discordChannel: { mode: 'none' }, notify: false }
     }), VALID_TOKEN);
 
     expect(partialRes.success).toBe(true);
@@ -671,7 +697,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     });
     const allFailRes = allFailEnv.ImportService.handleUpsertEventApplications(createSamplePayload({
       applications: [{ applyName: '失敗する申込', method: 'https://example.com/2' }],
-      options: { newEventPolicy: 'create', createDiscordChannel: false, notify: false }
+      options: { newEventPolicy: 'create', discordChannel: { mode: 'none' }, notify: false }
     }), VALID_TOKEN);
 
     expect(allFailRes.success).toBe(false);
@@ -724,7 +750,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
   it('シート登録失敗時にカレンダー予定・Discordチャンネル・通知が作成されず、internal_error になること', () => {
     const env = createImportContext({ failInsertEvent: true });
     const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
-      options: { newEventPolicy: 'create', createDiscordChannel: true, notify: true }
+      options: { newEventPolicy: 'create', discordChannel: { mode: 'create' }, notify: true }
     }), VALID_TOKEN);
 
     expect(res.success).toBe(false);
@@ -743,7 +769,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       returnNullDiscordChannel: true
     });
     const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
-      options: { newEventPolicy: 'create', createDiscordChannel: true, notify: true }
+      options: { newEventPolicy: 'create', discordChannel: { mode: 'create' }, notify: true }
     }), VALID_TOKEN);
 
     expect(res.success).toBe(true);
@@ -758,7 +784,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       returnFalseUpdateDiscordChannelId: true
     });
     const resFalse = envFalse.ImportService.handleUpsertEventApplications(createSamplePayload({
-      options: { newEventPolicy: 'create', createDiscordChannel: true, notify: true }
+      options: { newEventPolicy: 'create', discordChannel: { mode: 'create' }, notify: true }
     }), VALID_TOKEN);
     expect(resFalse.warnings.some(w => w.includes('Google カレンダー予定'))).toBe(true);
     expect(resFalse.warnings.some(w => w.includes('Discord チャンネル'))).toBe(true);
@@ -1010,7 +1036,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       },
       options: {
         newEventPolicy: 'require_approval',
-        createDiscordChannel: false,
+        discordChannel: { mode: 'none' },
         notify: false
       }
     });
@@ -1038,7 +1064,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
     const resDryRunCreate = envDryRunCreate.ImportService.handleUpsertEventApplications({
       ...payload,
       dryRun: true,
-      options: { newEventPolicy: 'create', createDiscordChannel: false, notify: false }
+      options: { newEventPolicy: 'create', discordChannel: { mode: 'none' }, notify: false }
     }, VALID_TOKEN);
     expect(resDryRunCreate.success).toBe(false);
     expect(resDryRunCreate.result).toBe('ambiguous');
@@ -1071,7 +1097,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       },
       options: {
         newEventPolicy: 'create',
-        createDiscordChannel: false,
+        discordChannel: { mode: 'none' },
         notify: false
       }
     }), VALID_TOKEN);
@@ -1096,7 +1122,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
         location,
         summary: ''
       },
-      options: { newEventPolicy: 'require_approval', createDiscordChannel: false, notify: false }
+      options: { newEventPolicy: 'require_approval', discordChannel: { mode: 'none' }, notify: false }
     });
 
     // 入力会場が空欄（既存会場あり）
@@ -1368,7 +1394,7 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
           method: 'DAY2：https://example.com/2/\nDAY1：https://example.com/1/'
         }
       ],
-      options: { newEventPolicy: 'create', createDiscordChannel: false, notify: false }
+      options: { newEventPolicy: 'create', discordChannel: { mode: 'none' }, notify: false }
     }), VALID_TOKEN);
 
     expect(res.success).toBe(true);
@@ -1378,5 +1404,273 @@ describe('外部取込API (ImportService / doPost) の単体テスト', () => {
       { applyName: 'アソビストア一般会員先行', reason: 'duplicate_in_request', existingId: null }
     ]);
     expect(res.warnings.some(w => w.includes('一般会員先行') && w.includes('受付名が異なる'))).toBe(true);
+  });
+
+  it('options.discordChannel.mode="none" でチャンネルを作らず、discordChannelId が null になること', () => {
+    const env = createImportContext({ nextEvNum: 80, nextApNum: 140 });
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      options: {
+        newEventPolicy: 'create',
+        discordChannel: { mode: 'none' },
+        notify: false
+      }
+    }), VALID_TOKEN);
+
+    expect(res.success).toBe(true);
+    expect(res.result).toBe('event_created');
+    expect(res.discordChannelId).toBeNull();
+    expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
+    expect(env.SheetService.updateDiscordChannelId).not.toHaveBeenCalled();
+    expect(env.eventsStore[0].discordChannelId).toBe('');
+  });
+
+  it('options.discordChannel.mode="share" で共有元のチャンネルIDが書き込まれ、新規作成せずカレンダーは通常作成されること', () => {
+    const env = createImportContext({
+      events: [{
+        id: 'EV-025',
+        brand: 'SideM',
+        eventName: 'DAY1 公演',
+        startDate: '2027-03-01',
+        endDate: '2027-03-01',
+        location: '幕張メッセ',
+        discordChannelId: '123456789012345678'
+      }],
+      nextEvNum: 26,
+      nextApNum: 150
+    });
+
+    const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+      event: {
+        brand: 'SideM',
+        name: 'DAY2 公演',
+        startDate: '2027-04-01',
+        endDate: '2027-04-01',
+        location: 'Kアリーナ横浜',
+        summary: ''
+      },
+      options: {
+        newEventPolicy: 'create',
+        discordChannel: { mode: 'share', shareFromEventId: 'EV-025' },
+        notify: false
+      }
+    }), VALID_TOKEN);
+
+    expect(res.success).toBe(true);
+    expect(res.result).toBe('event_created');
+    expect(res.eventId).toBe('EV-026');
+    expect(res.discordChannelId).toBe('123456789012345678');
+    expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
+    expect(env.SheetService.updateDiscordChannelId).not.toHaveBeenCalled();
+    expect(env.CalendarService.createAllDayEvent).toHaveBeenCalledTimes(1);
+    const createdEvent = env.eventsStore.find(e => e.id === 'EV-026');
+    expect(createdEvent.discordChannelId).toBe('123456789012345678');
+  });
+
+  it('discordChannel の不正な mode・share時の欠落・存在しないイベント・チャンネル未設定で validation_error になること（dryRun も同じ）', () => {
+    const env = createImportContext({
+      events: [{
+        id: 'EV-030',
+        brand: '学マス',
+        eventName: 'チャンネルなしイベント',
+        startDate: '2027-06-01',
+        discordChannelId: ''
+      }]
+    });
+
+    const invalidCases = [
+      { discordChannel: 'create' },
+      { discordChannel: { mode: 'unknown' } },
+      { discordChannel: { mode: 'share' } },
+      { discordChannel: { mode: 'share', shareFromEventId: 'EV-999' } },
+      { discordChannel: { mode: 'share', shareFromEventId: 'EV-030' } }
+    ];
+
+    invalidCases.forEach(caseOpts => {
+      [false, true].forEach(dryRun => {
+        const res = env.ImportService.handleUpsertEventApplications(createSamplePayload({
+          dryRun,
+          options: { newEventPolicy: 'create', ...caseOpts }
+        }), VALID_TOKEN);
+        expect(res.success).toBe(false);
+        expect(res.result).toBe('validation_error');
+        expect(res.warnings.length).toBeGreaterThan(0);
+      });
+    });
+
+    expect(env.SheetService.insertEvent).not.toHaveBeenCalled();
+    expect(env.CalendarService.createAllDayEvent).not.toHaveBeenCalled();
+    expect(env.DiscordService.createEventChannel).not.toHaveBeenCalled();
+  });
+
+  it('options.discordChannel や mode を省略した場合は create 扱いになり、discordChannelId が返ること', () => {
+    const envOmitObj = createImportContext({ nextEvNum: 90, nextApNum: 160 });
+    const res1 = envOmitObj.ImportService.handleUpsertEventApplications(createSamplePayload({
+      options: { newEventPolicy: 'create', notify: false }
+    }), VALID_TOKEN);
+    expect(res1.success).toBe(true);
+    expect(res1.result).toBe('event_created');
+    expect(res1.discordChannelId).toBe('ch-EV-090');
+    expect(envOmitObj.DiscordService.createEventChannel).toHaveBeenCalledTimes(1);
+
+    const envOmitMode = createImportContext({ nextEvNum: 91, nextApNum: 161 });
+    const res2 = envOmitMode.ImportService.handleUpsertEventApplications(createSamplePayload({
+      options: { newEventPolicy: 'create', discordChannel: {}, notify: false }
+    }), VALID_TOKEN);
+    expect(res2.success).toBe(true);
+    expect(res2.result).toBe('event_created');
+    expect(res2.discordChannelId).toBe('ch-EV-091');
+    expect(envOmitMode.DiscordService.createEventChannel).toHaveBeenCalledTimes(1);
+  });
+
+  it('Webアプリ createEvent がシート登録 → カレンダー → Discord の順で実行し、3択と不正共有元を正しく扱うこと', () => {
+    const callOrder = [];
+    const env = createImportContext({
+      events: [{
+        id: 'EV-025',
+        brand: 'シャニ',
+        eventName: 'DAY1',
+        startDate: '2027-07-01',
+        discordChannelId: '987654321098765432'
+      }],
+      nextEvNum: 26
+    });
+    env.SheetService.insertEvent.mockImplementationOnce((data) => {
+      callOrder.push('sheet');
+      const id = 'EV-026';
+      env.eventsStore.push({ id, ...data, calendarEventId: '' });
+      return id;
+    });
+    env.CalendarService.createAllDayEvent.mockImplementationOnce((data) => {
+      callOrder.push('calendar');
+      return `cal-${data.id}`;
+    });
+    env.DiscordService.createEventChannel.mockImplementationOnce((data) => {
+      callOrder.push('discord');
+      return `ch-${data.id}`;
+    });
+
+    const createRes = env.createEvent({
+      brand: 'シャニ',
+      eventName: '新イベント',
+      startDate: '2027-08-01',
+      discordChannel: { mode: 'create' }
+    });
+    expect(createRes).toEqual({ success: true, eventId: 'EV-026', discordChannelId: 'ch-EV-026' });
+    expect(callOrder).toEqual(['sheet', 'calendar', 'discord']);
+
+    const shareRes = env.createEvent({
+      brand: 'シャニ',
+      eventName: 'DAY2',
+      startDate: '2027-09-01',
+      discordChannel: { mode: 'share', shareFromEventId: 'EV-025' }
+    });
+    expect(shareRes.success).toBe(true);
+    expect(shareRes.discordChannelId).toBe('987654321098765432');
+    expect(env.DiscordService.createEventChannel).toHaveBeenCalledTimes(1);
+
+    const noneRes = env.createEvent({
+      brand: 'シャニ',
+      eventName: 'チャンネルなし',
+      startDate: '2027-10-01',
+      discordChannel: { mode: 'none' }
+    });
+    expect(noneRes.success).toBe(true);
+    expect(noneRes.discordChannelId).toBeNull();
+    expect(env.DiscordService.createEventChannel).toHaveBeenCalledTimes(1);
+
+    const invalidRes = env.createEvent({
+      brand: 'シャニ',
+      eventName: '不正共有',
+      startDate: '2027-11-01',
+      discordChannel: { mode: 'share', shareFromEventId: 'EV-999' }
+    });
+    expect(invalidRes.success).toBe(false);
+    expect(invalidRes.error).toContain('EV-999');
+
+    const failSheetEnv = createImportContext({ failInsertEvent: true });
+    const failSheetRes = failSheetEnv.createEvent({
+      brand: 'シャニ',
+      eventName: 'シート失敗',
+      startDate: '2027-12-01',
+      discordChannel: { mode: 'create' }
+    });
+    expect(failSheetRes.success).toBe(false);
+    expect(failSheetEnv.CalendarService.createAllDayEvent).not.toHaveBeenCalled();
+    expect(failSheetEnv.DiscordService.createEventChannel).not.toHaveBeenCalled();
+  });
+
+  it('Webアプリ updateEvent がカレンダー同期・再作成時ID書き戻し・失敗時シート成功扱いを返すこと', () => {
+    const envUpdate = createImportContext({
+      events: [{
+        id: 'EV-010',
+        brand: 'デレ',
+        eventName: '旧タイトル',
+        startDate: '2027-05-01',
+        calendarEventId: 'existing-cal-id'
+      }]
+    });
+    const resUpdated = envUpdate.updateEvent({
+      id: 'EV-010',
+      brand: 'デレ',
+      eventName: '新タイトル',
+      startDate: '2027-05-02',
+      endDate: '2027-05-03',
+      location: '新会場',
+      description: '新概要'
+    });
+    expect(resUpdated).toEqual({
+      success: true,
+      calendarSync: 'updated',
+      calendarEventId: 'existing-cal-id'
+    });
+    expect(envUpdate.CalendarService.syncUpdatedEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'EV-010', calendarEventId: 'existing-cal-id', eventName: '新タイトル' })
+    );
+
+    const envRecreate = createImportContext({
+      events: [{
+        id: 'EV-011',
+        brand: 'デレ',
+        eventName: '未登録イベント',
+        startDate: '2027-06-01',
+        calendarEventId: ''
+      }]
+    });
+    const resRecreated = envRecreate.updateEvent({
+      id: 'EV-011',
+      brand: 'デレ',
+      eventName: '更新後イベント',
+      startDate: '2027-06-02'
+    });
+    expect(resRecreated).toEqual({
+      success: true,
+      calendarSync: 'recreated',
+      calendarEventId: 'cal-recreated-2027-06-02'
+    });
+    expect(envRecreate.SheetService.updateCalendarEventId).toHaveBeenCalledWith('EV-011', 'cal-recreated-2027-06-02');
+    expect(envRecreate.eventsStore[0].calendarEventId).toBe('cal-recreated-2027-06-02');
+
+    const envFail = createImportContext({
+      events: [{
+        id: 'EV-012',
+        brand: 'デレ',
+        eventName: '失敗テスト',
+        startDate: '2027-07-01',
+        calendarEventId: 'old-cal'
+      }],
+      failSyncCalendar: true
+    });
+    const resFail = envFail.updateEvent({
+      id: 'EV-012',
+      brand: 'デレ',
+      eventName: '更新後タイトル',
+      startDate: '2027-07-02'
+    });
+    expect(resFail).toEqual({
+      success: true,
+      calendarSync: 'failed',
+      calendarEventId: null
+    });
+    expect(envFail.eventsStore[0].eventName).toBe('更新後タイトル');
   });
 });

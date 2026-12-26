@@ -125,8 +125,8 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
 | `doGet(e)` | `e` (イベント) | `HtmlOutput` | Webアプリ画面を返却。初期データ（`events`, `applications`, `brands`）をHTMLに直接注入して高速表示 |
 | `doPost(e)` | `e` (HTTP POSTイベント) | `TextOutput` (JSON) | 外部監視エージェントからの JSON リクエストを受け取り、`ImportService.handleUpsertEventApplications` へ委譲 |
 | `getAppData()` | なし | `{ events, applications, brands }` | 最新のイベント・申込一覧を取得 |
-| `createEvent(data)` | `{ brand, name, startDate, endDate, location, summary }` | `{ success, eventId, discordChannelId }` | イベント新規登録。Googleカレンダー追加、Discordテキストチャンネル自動作成（トピック設定・初回Embed投稿・ID書き戻し）、および通知を実行 |
-| `updateEvent(data)` | `{ id, brand, name, startDate, endDate, location, summary }` | `{ success }` | イベント情報更新。申し込み管理シートのブランド名・イベント名も同期更新 |
+| `createEvent(data)` | `{ brand, eventName, startDate, endDate, location, description, discordChannel }` | `{ success, eventId, discordChannelId }` | イベント新規登録。**シート登録 → カレンダー作成（ID書き戻し・通知） → Discordチャンネル処理**の順で実行。`discordChannel.mode` に応じて新規作成 (`create`、省略時デフォルト) / 作成しない (`none`) / 既存共有 (`share` + `shareFromEventId`) を行う |
+| `updateEvent(data)` | `{ id, brand, eventName, startDate, endDate, location, description }` | `{ success, calendarSync, calendarEventId }` | イベント情報更新。申し込み管理シートのブランド名・イベント名を同期更新した上で、Googleカレンダーの予定も同期（タイトル・日程・会場・概要。未登録または削除済みの場合は再作成してIDを書き戻し）。`calendarSync` は `'updated'` / `'recreated'` / `'failed'` を返却（同期失敗時もシート更新自体は成功扱い） |
 | `createApplication(data)` | `{ eventId, brand, eventName, applyName, startDatetime, endDatetime, resultDatetime, payEndDatetime, method }` | `{ success, applyId }` | 申込新規登録。Discord 通知（`WEBHOOK_APPLY`）を実行 |
 | `updateApplication(data)` | `{ id, eventId, applyName, startDatetime, endDatetime, resultDatetime, payEndDatetime, method }` | `{ success }` | 申込情報更新（数式列は維持） |
 
@@ -140,6 +140,11 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
   - 概要（`description`）は 3 行までの省略表示とし、クリックで全文展開可能。カードの枠突き破りやレイアウト崩れを防止。
 - **新規登録フォームの選択肢最適化**:
   - チケット新規登録モーダル（`openTicketFormModal`）では、アーカイブ済みおよび終了済みのイベントを候補から除外し、選択肢の肥大化を防止。
+- **イベント新規登録・編集フォームの連携表示**:
+  - 新規登録フォームでは、Discordチャンネルの扱いを **新規作成 / 作成しない / 既存と共有** の3択（デフォルト: 新規作成）から選択可能。
+  - 「既存と共有」選択時のみ共有元イベント選択欄を表示し、Discordチャンネル付きのイベントのみを「`【ブランド】イベント名（開催日）`」形式（開催日の近い順）で列挙する。
+  - 新規登録・編集フォームともに「保存すると」欄で保存時の動作（登録／更新・カレンダー同期・Discordチャンネルの扱い、編集時はDiscordチャンネル名が変更されないこと）を表示する。
+  - 編集保存後はカレンダー同期結果（同期完了・再作成・同期失敗）をトーストで通知する。
 
 ### 3.4 外部取込 API 仕様 (`doPost` / `spreadsheet/外部取込API.js`)
 
@@ -156,13 +161,19 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
 - **重複判定（自然キー）**:
   - **イベント**: 正規化イベント名（全角/半角・空白・記号揺れ吸収、Day1/Day2 等の数値は維持）+ `startDate` の一致を第一候補とする。同名・同日でも会場が明確に異なる場合、複数候補がある場合、または会場一致・空欄で近接日付（±3日以内または重複）の既存イベントがある場合は自動登録せず `ambiguous` と `candidateEventIds` を返却。また名前が一致しなくても、会場が非空で正規化一致し、かつ開催期間が重なる既存イベントがある場合は `ambiguous` と `candidateEventIds` を返却する（`require_approval` / `dryRun` / `skip` 段階でブロック。承認後の `newEventPolicy: "create"` かつ `dryRun: false` では登録を続行し、候補IDを `candidateEventIds` と `warnings` に記録）。
   - **申込**: `eventId` + 正規化受付名 + 全4日時 + 正規化 `method` の完全一致、または同一イベント内で `method` から抽出したURL集合（行単位抽出・順序非依存・末尾スラッシュ吸収・URLなし時は対象外）と `startDatetime` / `endDatetime` / `resultDatetime` / `payEndDatetime` が一致する場合は受付名が異なっても `duplicate` として既存IDを返却（受付名が異なる場合は `warnings` に記録。新規イベント経路のリクエスト内重複も含む）。URL集合と申込期間（開始・締切）が一致し当落発表・入金締切のみ異なる場合、または同一受付名で日時/URLが異なる場合は更新候補（`update_candidate`）として `warnings` に出力し自動追加をスキップ。
-- **ハイブリッド登録フロー (`options.newEventPolicy`)**:
+- **ハイブリッド登録フロー (`options.newEventPolicy` / `options.discordChannel`)**:
+  - `options.discordChannel`: `{ mode: "create" | "none" | "share", shareFromEventId?: string }`（省略時・`mode` 省略時は `"create"`）。
+    - `"create"`: 新規イベント登録後に Discord テキストチャンネルを作成し ID を書き戻す。
+    - `"none"`: Discord チャンネルを作成しない（レスポンスの `discordChannelId` は `null`）。
+    - `"share"`: `shareFromEventId` の指定が必須。既存イベントの Discord チャンネル ID を新規イベント行へ書き込み、チャンネルは新規作成せずカレンダー予定は通常どおり作成する（レスポンスの `discordChannelId` に共有した ID を返却）。
+    - 不正な `mode`、`share` 時の `shareFromEventId` 欠落、存在しない共有元、共有元に Discord チャンネル ID がない場合は、登録前に `validation_error` を返却（`dryRun: true` でも同一判定）。
   - **既存イベント一致時**: 未登録の申込のみ自動追加（`application_added`）。すべて重複時は `duplicate`。一部申込の登録失敗時は `partial_success`、全件失敗時は `internal_error`（失敗申込は `skippedApplications` に `insert_failed` として記録）。
   - **新規イベント時**:
     - `require_approval`（デフォルト）: 登録せず `candidate_detected` を返却（承認後に `create` で再送）。
-    - `create`: 二重化防止のため先に `SheetService` へイベント挿入を実行し（失敗時は外部リソースを作らず `internal_error`）、成功後に `CalendarService`（予定作成・ID書き戻し・通知）、`DiscordService`（チャンネル自動作成・ID書き戻し）、申込登録を一貫実行。外部APIの `null` / `false` 返却時は `warnings` へ記録。申込一部または全件失敗時は `partial_success` を返却。
+    - `create`: 二重化防止のため先に `SheetService` へイベント挿入を実行し（失敗時は外部リソースを作らず `internal_error`）、成功後に `CalendarService`（予定作成・ID書き戻し・通知）、`DiscordService`（`options.discordChannel.mode` に応じたチャンネル作成・共有・スキップ）、申込登録を一貫実行。外部APIの `null` / `false` 返却時は `warnings` へ記録。申込一部または全件失敗時は `partial_success` を返却。
     - `skip`: 登録せず `skipped` を返却。
 - **`dryRun: true`**: シート・Discord・カレンダーを一切変更せず、判定結果のみを返却（新規イベント作成予定時は `createdEvent: false`, `wouldCreateEvent: true`）。
+- **レスポンス `discordChannelId`**: 作成または共有された Discord チャンネル ID（`none` 時や未作成時は `null`）。
 - **レスポンス `result` 一覧**: `application_added` / `candidate_detected` / `event_created` / `partial_success` / `duplicate` / `ambiguous` / `skipped` / `validation_error` / `unauthorized` / `lock_timeout` / `internal_error`
 
 ---
