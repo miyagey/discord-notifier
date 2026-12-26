@@ -105,7 +105,7 @@ function createRegistrationContext(options = {}) {
 
   const EventRegistrationService = loadGasScripts(
     context,
-    ['application/イベント登録サービス.js', 'interface/Webアプリ.js'],
+    ['application/EventRegistrationService.js', 'interface/WebApp.js'],
     'EventRegistrationService'
   );
 

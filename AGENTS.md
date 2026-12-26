@@ -20,14 +20,14 @@
 ## 2. 設計原則とコード生成制約（プロンプトルール）
 
 ### 2.1 レイヤー分離とオーケストレーションの徹底
-- `spreadsheet/interface/定期通知バッチ.js` などのオーケストレーション層では、**「データ取得」「メッセージ整形」「送信」のフロー制御のみ** を記述する。
+- `spreadsheet/interface/NotificationBatch.js` などのオーケストレーション層では、**「データ取得」「メッセージ整形」「送信」のフロー制御のみ** を記述する。
 - バッチ処理関数内に、直接 Discord メッセージの Markdown を長文連結したり、スプレッドシートの生データを加工するロジックを混在させてはならない。
 
-### 2.2 定期通知バッチ (`spreadsheet/interface/定期通知バッチ.js`) のコーディング規約
+### 2.2 定期通知バッチ (`spreadsheet/interface/NotificationBatch.js`) のコーディング規約
 AI エージェントがバッチ処理スクリプトを作成・編集する場合は、以下の設計ルールを**厳格に遵守**すること。
 
 1. **オーケストレーション層の単一責任原則**:
-   - `定期通知バッチ.js` 内のメイン関数は、データの取得・処理呼出・エラーハンドリング・ログ出力の**高レベルな司令塔（オーケストレーション）のみ**を担当すること。
+   - `NotificationBatch.js` 内のメイン関数は、データの取得・処理呼出・エラーハンドリング・ログ出力の**高レベルな司令塔（オーケストレーション）のみ**を担当すること。
    - メイン関数内で以下の処理を行ってはならない：
      - メッセージ（Discord Embed）の組み立てや文字列整形
      - シートの二次元配列に対するフィルタリングや直接ループ処理
@@ -41,13 +41,13 @@ AI エージェントがバッチ処理スクリプトを作成・編集する�
    - サービス層間で受け渡すデータは、配列インデックスに依存した生の配列ではなく、名前付きプロパティを持つオブジェクト（DTO）の配列として扱うこと。
 
 ### 2.3 データアクセス層の完全カプセル化
-- スプレッドシートの列インデックス（`MASTER_COL`, `APPLY_COL`）は `spreadsheet/infrastructure/イベントリポジトリ.js・申込リポジトリ.js` 内に閉じた定数とする。外部ファイル（`設定値.js` やバッチファイル）へ露出・定義してはならない。
+- スプレッドシートの列インデックス（`MASTER_COL`, `APPLY_COL`）は `spreadsheet/infrastructure/EventRepository.js / ApplicationRepository.js` 内に閉じた定数とする。外部ファイル（`Config.js` やバッチファイル）へ露出・定義してはならない。
 - 呼び出し側では、配列の生インデックス（`row[0]` や `row[1]` 等）を直接参照せず、必ず `EventRepository / ApplicationRepository` から返却される名前付きプロパティを持つオブジェクト（DTO）を扱うこと。
 
 ### 2.4 DTO (Data Transfer Object) / Parameter Object パターンおよび型定義
 - 3つ以上の引数や省略可能オプションを持つ関数・メソッドは、単一のオブジェクト引数形式（例: `{ title, startDate, endDate, location, summary }`）で受け取るように設計し、詳細な JSDoc コメントを付与すること。
-- **型定義の一元管理（`spreadsheet/shared/型定義.js`）**:
-  - イベント情報（`EventDto`）、申込情報（`ApplicationDto`）、リマインド設定（`RemindConfigDto`）などの主要なデータオブジェクトの構造は、`spreadsheet/shared/型定義.js` に JSDoc の `@typedef` として集約・定義する。
+- **型定義の一元管理（`spreadsheet/shared/Types.js`）**:
+  - イベント情報（`EventDto`）、申込情報（`ApplicationDto`）、リマインド設定（`RemindConfigDto`）などの主要なデータオブジェクトの構造は、`spreadsheet/shared/Types.js` に JSDoc の `@typedef` として集約・定義する。
   - 各サービスやオーケストレーション層の関数シグネチャでは、インラインで長大なプロパティ定義を重複記述せず、`@param {EventDto} event` のように型名を直接参照してコードの可読性を保つこと。
 
 ### 2.5 マジックナンバー・直インデックスの禁止
@@ -63,11 +63,11 @@ AI エージェントがバッチ処理スクリプトを作成・編集する�
 - **Mermaid 描き分け基準**:
   - **交差・折れ曲がりの最小化**: データ・モジュール層を 3 階層（入力/UI ➔ バックエンド/処理 ➔ 外部連携/DB）に明確化し、矢印ラベルに数字（1., 2.等）を付けずデータ通信の内容のみを記述する。
   - **`docs/SYSTEM_SPEC.md` 用（機能・データフロー図）**: 内部コード名（`EventRepository / ApplicationRepository` 等）には踏み込まず、ユーザー操作・データストア（シート）・外部通知（Discord/カレンダー）の機能的繋がりを描画する。
-  - **`docs/ARCHITECTURE.md` 用（モジュール・レイヤー構造図）**: `spreadsheet/` 配下のファイル構造（`Webアプリ.js`, `定期通知バッチ.js`, `EventRegistrationService`, `ImportService`, `EventRepository / ApplicationRepository`, `CalendarClient`, `DiscordClient`, `DiscordFormatter`, `ドメインルール.js`, `イベント照合.js`）に対応する層構造と依存関係（呼び出し方向）を明示する。
+  - **`docs/ARCHITECTURE.md` 用（モジュール・レイヤー構造図）**: `spreadsheet/` 配下のファイル構造（`WebApp.js`, `NotificationBatch.js`, `EventRegistrationService`, `ImportService`, `EventRepository / ApplicationRepository`, `CalendarClient`, `DiscordClient`, `DiscordFormatter`, `DomainRules.js`, `EventMatching.js`）に対応する層構造と依存関係（呼び出し方向）を明示する。
 
 ### 2.8 テスト適用範囲の制限
-- オーケストレーション層（`定期通知バッチ.js` のメイン関数等）に対する単体テストコードは作成しない（モック肥大化防止）。
-- 単体テスト（Vitest）は `共通関数.js`、`ドメインルール.js`、`イベント照合.js`、`Discord通知整形.js`、`Discord操作.js`、`CalendarClient`、`EventRegistrationService`、`ImportService`、`EventRepository / ApplicationRepository` の純粋ロジック・サービス層に集中して作成すること。
+- オーケストレーション層（`NotificationBatch.js` のメイン関数等）に対する単体テストコードは作成しない（モック肥大化防止）。
+- 単体テスト（Vitest）は `Utilities.js`、`DomainRules.js`、`EventMatching.js`、`DiscordFormatter.js`、`DiscordClient.js`、`CalendarClient`、`EventRegistrationService`、`ImportService`、`EventRepository / ApplicationRepository` の純粋ロジック・サービス層に集中して作成すること。
 
 ### 2.9 ドキュメント自動更新手順
 - コード変更・リファクタリングを実施した場合は、必ず対になる `docs/ARCHITECTURE.md` または `docs/SYSTEM_SPEC.md` の記述・Mermaid図を同時に更新すること。
@@ -87,12 +87,12 @@ AI エージェントがバッチ処理スクリプトを作成・編集する�
 
 ### 2.13 サービス層・整形層・ドメイン層・共通関数の設計規約
 - **ファイルの配置基準**:
-  - 特定の外部API（Discord, Calendar, Spreadsheet）および業務ドメインに依存しない、純粋なデータ変換・フォーマット・基礎検証処理（日付のフォーマット、タイトルの文字列結合など）は必ず `spreadsheet/shared/共通関数.js` に配置すること。
-  - ステータス計算、定期バッチ抽出条件（締切・先着・リセール・入金・未登録カレンダー）、Discord チャンネルオプション規則などの業務判定ロジックは `spreadsheet/domain/ドメインルール.js` に、重複照合ロジックは `spreadsheet/domain/イベント照合.js` に配置すること。
-  - Discord 向け Embed 整形および `REMIND_CONFIGS` は `spreadsheet/infrastructure/Discord通知整形.js` (`DiscordFormatter`) に配置し、I/O（通信・OGP取得・シート操作）を含めないこと。
+  - 特定の外部API（Discord, Calendar, Spreadsheet）および業務ドメインに依存しない、純粋なデータ変換・フォーマット・基礎検証処理（日付のフォーマット、タイトルの文字列結合など）は必ず `spreadsheet/shared/Utilities.js` に配置すること。
+  - ステータス計算、定期バッチ抽出条件（締切・先着・リセール・入金・未登録カレンダー）、Discord チャンネルオプション規則などの業務判定ロジックは `spreadsheet/domain/DomainRules.js` に、重複照合ロジックは `spreadsheet/domain/EventMatching.js` に配置すること。
+  - Discord 向け Embed 整形および `REMIND_CONFIGS` は `spreadsheet/infrastructure/DiscordFormatter.js` (`DiscordFormatter`) に配置し、I/O（通信・OGP取得・シート操作）を含めないこと。
   - 外部サービス層（`EventRepository / ApplicationRepository`, `CalendarClient`, `DiscordClient`）は各自の外部リソース操作・通信のみに限定し、汎用文字列整形や他インフラ層の操作（例: `CalendarClient` 内からのシート書き戻しや Discord 通知）を持たせてはならない。
 - **イベントDTO受け渡しの原則**:
-  - オーケストレーション層（`Webアプリ.js`, `定期通知バッチ.js`）やアプリケーション層（`EventRegistrationService`）でタイトル文字列や日付範囲文字列（`dateStr`）などの表示用データを事前生成してはならない。
+  - オーケストレーション層（`WebApp.js`, `NotificationBatch.js`）やアプリケーション層（`EventRegistrationService`）でタイトル文字列や日付範囲文字列（`dateStr`）などの表示用データを事前生成してはならない。
   - サービス層・整形層（`CalendarClient`, `DiscordClient`, `DiscordFormatter`）は、基本情報を持つイベントオブジェクト（DTO: `{ id, brand, eventName, startDate, endDate, location, description }`）を引数として直接受け取り、必要な加工は各モジュール内部で共通関数を用いて行うこと。
 - **GAS グローバル名前空間制約**:
   - 新規ファイルのトップレベルでは他ファイルの定数を参照せず、必ず関数内または getter 内で参照すること（ファイル読込順に依存させない）。

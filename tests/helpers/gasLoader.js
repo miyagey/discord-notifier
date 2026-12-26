@@ -5,9 +5,9 @@ import vm from 'vm';
 const SPREADSHEET_DIR = path.resolve(__dirname, '../../spreadsheet');
 
 export const BASE_GAS_FILES = [
-  'shared/共通関数.js',
-  'domain/ドメインルール.js',
-  'domain/イベント照合.js'
+  'shared/Utilities.js',
+  'domain/DomainRules.js',
+  'domain/EventMatching.js'
 ];
 
 /**

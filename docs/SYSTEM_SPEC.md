@@ -105,17 +105,17 @@ flowchart TB
 ```
 
 > [!NOTE]
-> スプレッドシート上の列インデックス（0始まり）はすべて `spreadsheet/infrastructure/イベントリポジトリ.js・申込リポジトリ.js` 内の定数（`MASTER_COL`, `APPLY_COL`）としてカプセル化されており、プログラムが列位置に直接依存することはありません。
+> スプレッドシート上の列インデックス（0始まり）はすべて `spreadsheet/infrastructure/EventRepository.js / ApplicationRepository.js` 内の定数（`MASTER_COL`, `APPLY_COL`）としてカプセル化されており、プログラムが列位置に直接依存することはありません。
 
 ---
 
-## 3. Webアプリ仕様 (`spreadsheet/interface/Webアプリ.js`)
+## 3. Webアプリ仕様 (`spreadsheet/interface/WebApp.js`)
 
 Google Apps Script の Webアプリ機能（HTML Service）を用いた Single Page Application (SPA) です。
 
 ### 3.1 構成とアクセス
 - **エントリーポイント**: `doGet(e)`
-- **フロントエンド**: `spreadsheet/index.html`（Glassmorphism UI / モバイルファースト）
+- **フロントエンド**: `spreadsheet/interface/index.html`（Glassmorphism UI / モバイルファースト）
 - **公開URL**: `WEBAPP_URL`（Cloudflare 経由の短縮ドメイン等）
 
 ### 3.2 サーバー側 API インターフェース
@@ -130,7 +130,7 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
 | `createApplication(data)` | `{ eventId, brand, eventName, applyName, startDatetime, endDatetime, resultDatetime, payEndDatetime, method }` | `{ success, applyId }` | 申込新規登録。Discord 通知（`WEBHOOK_APPLY`）を実行 |
 | `updateApplication(data)` | `{ id, eventId, applyName, startDatetime, endDatetime, resultDatetime, payEndDatetime, method }` | `{ success }` | 申込情報更新（数式列は維持） |
 
-### 3.3 フロントエンド表示・アーカイブ仕様 (`spreadsheet/index.html`)
+### 3.3 フロントエンド表示・アーカイブ仕様 (`spreadsheet/interface/index.html`)
 
 - **ファーストビューとアーカイブの分離**:
   - イベント終了（または申込締切）から 90 日以上経過した過去データは、ファーストビュー（通常タブ）の一覧から自動除外して一覧性を維持。
@@ -146,7 +146,7 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
   - 新規登録・編集フォームともに「保存すると」欄で保存時の動作（登録／更新・カレンダー同期・Discordチャンネルの扱い、編集時はDiscordチャンネル名が変更されないこと）を表示する。
   - 編集保存後はカレンダー同期結果（同期完了・再作成・同期失敗）をトーストで通知する。
 
-### 3.4 外部取込 API 仕様 (`doPost` / `spreadsheet/application/外部取込API.js`)
+### 3.4 外部取込 API 仕様 (`doPost` / `spreadsheet/application/ImportApi.js`)
 
 外部の監視エージェント（Muse 等）から JSON リクエストでイベント・申込を一括登録する HTTP POST エンドポイントです（ハイブリッド方式）。
 
@@ -178,7 +178,7 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
 
 ---
 
-## 4. 定期通知バッチ仕様 (`spreadsheet/interface/定期通知バッチ.js`)
+## 4. 定期通知バッチ仕様 (`spreadsheet/interface/NotificationBatch.js`)
 
 時間主導型トリガーによって定期実行されるバッチ処理群です。
 
@@ -194,7 +194,7 @@ Google Apps Script の Webアプリ機能（HTML Service）を用いた Single P
 
 ### 4.2 Google カレンダー登録・メンテナンス仕様
 - **登録タイトル形式**: Webアプリ (`createEvent`) および定期バッチ (`registerEventsToCalendar`) から Google カレンダーへ新規登録される予定タイトルは、`【ブランド名】イベント名(システム登録)` 形式で登録されます（末尾に `(システム登録)` を自動付与、二重付与は防止）。
-- **既存予定メンテナンス (`spreadsheet/メンテナンススクリプト.js`)**:
+- **既存予定メンテナンス (`spreadsheet/Maintenance.js`)**:
   - `migrateCalendarEventTitles()`: スプレッドシート上にカレンダーIDが登録されている全イベントを対象に、Google カレンダー上の予定タイトル末尾に `(システム登録)` が未付与のもののみ追記更新する手動実行用スクリプトです（冪等性を持ち、付与済みの予定や見つからない予定は安全にスキップします）。
 
 ---

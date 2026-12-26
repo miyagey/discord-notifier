@@ -56,12 +56,12 @@ beforeAll(() => {
 
   [DiscordClient, DiscordFormatter] = loadGasScripts(
     testContext,
-    ['infrastructure/Discord通知整形.js', 'infrastructure/Discordクライアント.js'],
+    ['infrastructure/DiscordFormatter.js', 'infrastructure/DiscordClient.js'],
     '[DiscordClient, DiscordFormatter]'
   );
 });
 
-describe('Discord操作.js (フォーマッター・メッセージ生成) の単体テスト', () => {
+describe('DiscordClient.js (フォーマッター・メッセージ生成) の単体テスト', () => {
   describe('notifyNewCalendarEvent', () => {
     it('イベントDTO配列を受け取り、正しく Embed 形式でカレンダー通知を送信すること', () => {
       let sentWebhook = '';

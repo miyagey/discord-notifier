@@ -49,7 +49,7 @@ function createCalendarContext(options = {}) {
     }
   };
 
-  const CalendarClient = loadGasScripts(context, ['infrastructure/カレンダークライアント.js'], 'CalendarClient');
+  const CalendarClient = loadGasScripts(context, ['infrastructure/CalendarClient.js'], 'CalendarClient');
 
   return { CalendarClient, calendar, createdEvents };
 }

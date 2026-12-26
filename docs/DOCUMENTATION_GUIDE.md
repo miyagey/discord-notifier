@@ -42,7 +42,7 @@ AI がドキュメント内の Mermaid 図を作成・更新する場合は、�
    * 内部コード名（`EventRepository / ApplicationRepository` や `Orchestrator` 等）には踏み込まず、ユーザー操作・データストア（シート）・外部通知（Discord/カレンダー）の機能的繋がりを描画する。
 
 3. **`docs/ARCHITECTURE.md` 用（モジュール・レイヤー構造図）**:
-   * `spreadsheet/` 配下のファイル構造（`Webアプリ.js`, `定期通知バッチ.js`, `EventRepository / ApplicationRepository`, `DiscordClient`, `CalendarClient`）に対応する層構造と依存関係（呼び出し方向）を明示する。
+   * `spreadsheet/` 配下のファイル構造（`WebApp.js`, `NotificationBatch.js`, `EventRepository / ApplicationRepository`, `DiscordClient`, `CalendarClient`）に対応する層構造と依存関係（呼び出し方向）を明示する。
 
 ---
 

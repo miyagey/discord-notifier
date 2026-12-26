@@ -81,12 +81,12 @@ beforeAll(() => {
     ApplicationRepository
   ] = loadGasScripts(
     context,
-    ['infrastructure/イベントリポジトリ.js', 'infrastructure/申込リポジトリ.js'],
+    ['infrastructure/EventRepository.js', 'infrastructure/ApplicationRepository.js'],
     '[isDeadlineRemindTarget, isFirstComeRemindTarget, isResaleRemindTarget, isPaymentRemindTarget, isUnregisteredCalendarEvent, EventRepository, ApplicationRepository]'
   );
 });
 
-describe('ドメインルール.js (抽出判定条件) の単体テスト', () => {
+describe('DomainRules.js (抽出判定条件) の単体テスト', () => {
   // 2026-11-10 10:00 JST
   const baseDate = new Date('2026-11-10T10:00:00+09:00');
 

@@ -78,7 +78,7 @@ beforeAll(() => {
   extractNormalizedUrlSetKey = context.extractNormalizedUrlSetKey;
 });
 
-describe('共通関数.js (ユーティリティ・フォーマッター) の単体テスト', () => {
+describe('Utilities.js (ユーティリティ・フォーマッター) の単体テスト', () => {
   describe('formatDateJST', () => {
     it('有効な Date オブジェクトが yyyy-MM-dd 形式に変換されること', () => {
       const inputDate = new Date('2026-11-07T00:00:00Z');
