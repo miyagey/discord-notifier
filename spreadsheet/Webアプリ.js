@@ -34,48 +34,25 @@ function doPost(e) {
     const queryToken = (e && e.parameter && typeof e.parameter.token === 'string')
       ? e.parameter.token
       : '';
-
-    if (!ImportService.verifyToken(queryToken)) {
-      responseBody = ImportService.buildResponse({
-        success: false,
-        dryRun: false,
-        result: 'unauthorized',
-        warnings: ['認証に失敗しました。']
-      });
-      return ContentService
-        .createTextOutput(JSON.stringify(responseBody))
-        .setMimeType(ContentService.MimeType.JSON);
-    }
-
     const rawContents = (e && e.postData && typeof e.postData.contents === 'string')
       ? e.postData.contents
       : '';
 
+    let payload;
+    let parseError = '';
     if (!rawContents) {
-      responseBody = ImportService.buildResponse({
-        success: false,
-        dryRun: false,
-        result: 'validation_error',
-        warnings: ['リクエストボディが空です。']
-      });
+      parseError = 'リクエストボディが空です。';
     } else {
-      let payload;
       try {
         payload = JSON.parse(rawContents);
       } catch (parseErr) {
-        responseBody = ImportService.buildResponse({
-          success: false,
-          dryRun: false,
-          result: 'validation_error',
-          warnings: ['リクエストボディの JSON 解析に失敗しました。']
-        });
-        return ContentService
-          .createTextOutput(JSON.stringify(responseBody))
-          .setMimeType(ContentService.MimeType.JSON);
+        parseError = 'リクエストボディの JSON 解析に失敗しました。';
       }
-
-      responseBody = ImportService.handleUpsertEventApplications(payload, queryToken);
     }
+
+    responseBody = parseError
+      ? ImportService.handleUpsertEventApplications(payload, queryToken, { parseError: parseError })
+      : ImportService.handleUpsertEventApplications(payload, queryToken);
   } catch (error) {
     logError('doPost', error);
     responseBody = ImportService.buildResponse({
@@ -135,58 +112,21 @@ function createEvent(data) {
       throw new Error('イベント名と開始日は必須項目です。');
     }
 
-    const channelValidationErrors = validateDiscordChannelOption(data.discordChannel, 'discordChannel');
-    if (channelValidationErrors.length > 0) {
-      throw new Error(channelValidationErrors.join(' '));
+    const res = EventRegistrationService.registerEvent({
+      event: data,
+      discordChannel: data.discordChannel,
+      notify: true
+    });
+
+    if (!res.success) {
+      return { success: false, error: res.error };
     }
 
-    const discordChannelOpt = normalizeDiscordChannelOption(data.discordChannel);
-    let sharedChannelId = null;
-    if (discordChannelOpt.mode === 'share') {
-      const existingEvents = SheetService.fetchEvents();
-      const shareResolution = resolveSharedDiscordChannel(discordChannelOpt, existingEvents);
-      if (!shareResolution.valid) {
-        throw new Error(shareResolution.error);
-      }
-      sharedChannelId = shareResolution.sharedChannelId;
-    }
-
-    const eventPayload = {
-      ...data,
-      discordChannelId: sharedChannelId || ''
+    return {
+      success: true,
+      eventId: res.eventId,
+      discordChannelId: res.discordChannelId
     };
-
-    // 1. シート登録（失敗時に予定やチャンネルだけ残らないように先に実行）
-    const eventId = SheetService.insertEvent(eventPayload, '');
-    const createdEvent = { ...eventPayload, id: eventId };
-
-    // 2. Google カレンダー同期 & ID書き戻し & 通知
-    try {
-      const calId = CalendarService.createAllDayEvent(createdEvent) || '';
-      if (calId) {
-        SheetService.updateCalendarEventId(eventId, calId);
-        DiscordService.notifyNewCalendarEvent([createdEvent]);
-      }
-    } catch (calErr) {
-      logError('createEvent.calendarSync', calErr);
-    }
-
-    // 3. Discord チャンネル処理（create: 新規作成 / share: 共有済み / none: 作成しない）
-    let discordChannelId = null;
-    if (discordChannelOpt.mode === 'share') {
-      discordChannelId = sharedChannelId;
-    } else if (discordChannelOpt.mode === 'create') {
-      try {
-        discordChannelId = DiscordService.createEventChannel(createdEvent);
-        if (discordChannelId) {
-          SheetService.updateDiscordChannelId(eventId, discordChannelId);
-        }
-      } catch (chErr) {
-        logError('createEvent.createEventChannel', chErr);
-      }
-    }
-
-    return { success: true, eventId: eventId, discordChannelId: discordChannelId };
   } catch (error) {
     logError('createEvent', error);
     return { success: false, error: error.message };
@@ -204,36 +144,16 @@ function updateEvent(data) {
       throw new Error('イベントIDが指定されていません。');
     }
 
-    const existingEvents = SheetService.fetchEvents();
-    const existingEvent = existingEvents.find(ev => String(ev.id || '').trim() === String(data.id).trim());
-    const savedCalendarEventId = existingEvent ? (existingEvent.calendarEventId || '') : '';
-
-    SheetService.updateEventRow(data);
-
-    let calendarSync = 'failed';
-    let calendarEventId = null;
-    try {
-      const syncResult = CalendarService.syncUpdatedEvent({
-        ...data,
-        calendarEventId: savedCalendarEventId
-      });
-      calendarSync = (syncResult && syncResult.status) ? syncResult.status : 'failed';
-      calendarEventId = (syncResult && syncResult.calendarEventId) ? syncResult.calendarEventId : null;
-
-      if (calendarSync === 'recreated' && calendarEventId) {
-        const written = SheetService.updateCalendarEventId(data.id, calendarEventId);
-        if (!written) {
-          logError('updateEvent.updateCalendarEventId', new Error(`カレンダーID書き戻し失敗 (${data.id})`));
-          calendarSync = 'failed';
-        }
-      }
-    } catch (calErr) {
-      logError('updateEvent.calendarSync', calErr);
-      calendarSync = 'failed';
-      calendarEventId = null;
+    const res = EventRegistrationService.updateEvent({ event: data });
+    if (!res.success) {
+      return { success: false, error: res.error };
     }
 
-    return { success: true, calendarSync: calendarSync, calendarEventId: calendarEventId };
+    return {
+      success: true,
+      calendarSync: res.calendarSync,
+      calendarEventId: res.calendarEventId
+    };
   } catch (error) {
     logError('updateEvent', error);
     return { success: false, error: error.message };
@@ -251,16 +171,16 @@ function createApplication(data) {
       throw new Error('受付名は必須項目です。');
     }
 
-    const applyId = SheetService.insertApplication(data);
+    const res = EventRegistrationService.registerApplication({
+      application: data,
+      notify: true
+    });
 
-    // Discord通知（申込DTOをそのまま渡す）
-    try {
-      DiscordService.notifyNewApplication(data);
-    } catch (notifyErr) {
-      logError('createApplication.notifyDiscord', notifyErr);
+    if (!res.success) {
+      return { success: false, error: res.error };
     }
 
-    return { success: true, applyId: applyId };
+    return { success: true, applyId: res.applyId };
   } catch (error) {
     logError('createApplication', error);
     return { success: false, error: error.message };

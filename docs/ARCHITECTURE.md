@@ -6,28 +6,32 @@
 
 ## 1. 全体レイヤー構造 & 責務分担
 
-本システムは、責務の混在を防ぎ高い保守性を維持するため、以下の 4 層構造で構成されています。
+本システムは、責務の混在を防ぎ高い保守性を維持するため、以下の 5 層構造で構成されています。
 
 ```mermaid
 flowchart TD
     subgraph OrchestrationLayer ["1. オーケストレーション層 (制御フロー)"]
         Batch["定期通知バッチ.js<br>（一本道のフロー制御・DTO受渡）"]
-        WebApp["Webアプリ.js<br>（doGet / doPost / API ハンドラー）"]
+        WebApp["Webアプリ.js<br>（doGet / doPost / RPC ハンドラー）"]
     end
 
-    subgraph ServiceLayer ["2. サービス層 (外部連携・登録制御)"]
-        ImportService["ImportService (外部取込API.js)<br>認証・検証・排他制御・登録制御"]
+    subgraph ApplicationLayer ["2. アプリケーション層 (登録フロー一元化)"]
+        EventReg["EventRegistrationService (イベント登録サービス.js)<br>イベント・申込登録 / 更新同期 / 警告集約"]
+    end
+
+    subgraph ServiceLayer ["3. サービス層 (外部連携・取込制御)"]
+        ImportService["ImportService (外部取込API.js)<br>認証・検証・ポリシー分岐・排他制御"]
         SheetService["SheetService (スプレッドシート操作.js)<br>データ抽出・列隠蔽・DTO生成"]
         CalendarService["CalendarService (カレンダー操作.js)<br>カレンダー同期・予定取得"]
         DiscordService["DiscordService (Discord操作.js)<br>チャンネル自動生成・メッセージ整形・送信"]
     end
 
-    subgraph DomainLayer ["3. ドメイン層 (純粋業務ロジック)"]
+    subgraph DomainLayer ["4. ドメイン層 (純粋業務ロジック)"]
         EventMatch["イベント照合.js<br>重複判定・照合用正規化・日付範囲判定"]
         DomainRules["ドメインルール.js<br>ステータス計算・チャンネルオプション規則"]
     end
 
-    subgraph ExternalLayer ["4. 外部連携・データストア層"]
+    subgraph ExternalLayer ["5. 外部連携・データストア層"]
         GSheet["Google スプレッドシート<br>(イベントマスター / 申し込み管理)"]
         GCal["Google カレンダー API"]
         Discord["Discord (Webhook / Bot REST API)"]
@@ -37,17 +41,19 @@ flowchart TD
     Batch -->|"予定同期・取得要求"| CalendarService
     Batch -->|"DTO通知要求"| DiscordService
 
-    WebApp -->|"CRUD操作"| SheetService
-    WebApp -->|"イベント登録"| CalendarService
-    WebApp -->|"チャンネル作成・通知要求"| DiscordService
+    WebApp -->|"参照・申込更新"| SheetService
+    WebApp -->|"登録・更新フロー委譲"| EventReg
     WebApp -->|"外部取込 (doPost)"| ImportService
-    WebApp -->|"オプション検証・解決"| DomainRules
 
-    ImportService -->|"登録・参照"| SheetService
-    ImportService -->|"予定登録"| CalendarService
-    ImportService -->|"チャンネル作成・通知"| DiscordService
+    ImportService -->|"登録フロー委譲"| EventReg
+    ImportService -->|"既存データ参照"| SheetService
     ImportService -->|"重複照合・正規化"| EventMatch
     ImportService -->|"オプション検証・解決"| DomainRules
+
+    EventReg -->|"データ登録・更新・ID書き戻し"| SheetService
+    EventReg -->|"予定登録・更新同期"| CalendarService
+    EventReg -->|"チャンネル作成・通知"| DiscordService
+    EventReg -->|"チャンネルオプション検証・解決"| DomainRules
 
     SheetService -->|"ステータス計算"| DomainRules
 
@@ -60,8 +66,9 @@ flowchart TD
 
 | レイヤー | 主要ファイル / オブジェクト | 責務・役割 |
 | :--- | :--- | :--- |
-| **オーケストレーション層** | `spreadsheet/定期通知バッチ.js`<br>`spreadsheet/Webアプリ.js`<br>`spreadsheet/メンテナンススクリプト.js` | 処理全体のフロー制御に専念する。<br>・定期バッチ: データの抽出指示 ➔ フォーマット指示 ➔ 送信指示<br>・Webアプリ: リクエスト受付 (`doGet` / `doPost`) ➔ 各層の呼び出し（カレンダー・チャンネル作成・外部取込等） ➔ レスポンス返却<br>・メンテナンス: 手動実行用のデータ移行・一括補正フロー制御 |
-| **外部取込制御層** | `spreadsheet/外部取込API.js`<br>(`ImportService`) | 外部監視エージェントからの `upsertEventApplications` リクエストに対し、トークン認証・入力検証・`LockService` 排他制御・ハイブリッド登録フロー制御を担当（重複判定は `イベント照合.js` へ委譲）。 |
+| **オーケストレーション層** | `spreadsheet/定期通知バッチ.js`<br>`spreadsheet/Webアプリ.js`<br>`spreadsheet/メンテナンススクリプト.js` | 処理全体のフロー制御に専念する。<br>・定期バッチ: データの抽出指示 ➔ フォーマット指示 ➔ 送信指示<br>・Webアプリ: リクエスト受付 (`doGet` / `doPost`)、入力検証、`EventRegistrationService` / `ImportService` への委譲、画面・JSON レスポンス整形（外部取込APIのトークン認証は `ImportService.handleUpsertEventApplications` へ集約）<br>・メンテナンス: 手動実行用のデータ移行・一括補正フロー制御 |
+| **アプリケーション層 (Application)** | `spreadsheet/イベント登録サービス.js`<br>(`EventRegistrationService`) | Web UI と外部取込APIで共通利用する登録・更新ユースケースを一元化する。<br>・`registerEvent`: シート登録 ➔ カレンダー登録・ID書き戻し・通知 ➔ Discord チャンネル3択（作成 / 作成しない / 既存共有）<br>・`updateEvent`: シート更新 ➔ カレンダー同期（予定未登録・削除時は再作成して ID 書き戻し）<br>・`registerApplication`: 申込登録 ➔ 任意の Discord 通知（シート書込時のみ数式インジェクション対策を実施）<br>・シート登録成功後の外部連携・通知失敗は警告 (`warnings`) として記録し、全体を失敗させない。 |
+| **外部取込制御層** | `spreadsheet/外部取込API.js`<br>(`ImportService`) | 外部監視エージェントからの `upsertEventApplications` リクエストに対し、トークン認証（一元実施）・入力検証・ポリシー分岐（`require_approval` / `create` / `ambiguous` / `duplicate`）・`LockService` 排他制御・レスポンス整形を担当し、実登録は `EventRegistrationService` へ委譲する（重複判定は `イベント照合.js` へ委譲）。 |
 | **ドメイン層 (Domain)** | `spreadsheet/イベント照合.js`<br>`spreadsheet/ドメインルール.js` | 外部APIに依存しない純粋な業務ルールを担当。<br>・`イベント照合.js`: 既存イベント・申込の重複判定（`matchExistingEvent`, `classifyApplications`）、日付範囲判定（`isOverlappingDate`, `isNearOrOverlappingDate`）、照合用正規化（`normalizeEventMatchText`, `normalizeMethodForMatch`, `normalizeUrlForMatch`, `extractNormalizedUrlSetKey`）<br>・`ドメインルール.js`: ステータス計算（`calculateEventStatus`, `calculateApplicationStatus`）、Discord チャンネルオプション規則（`DISCORD_CHANNEL_MODES`, `validateDiscordChannelOption`, `normalizeDiscordChannelOption`, `resolveSharedDiscordChannel`） |
 | **データアクセス層** | `spreadsheet/スプレッドシート操作.js`<br>(`SheetService`) | スプレッドシートのシート構造・列インデックス（`MASTER_COL`, `APPLY_COL`）を隠蔽し、データの取得・保存を行う。<br>外部層に対しては名前付きプロパティのモデルオブジェクト（DTO）を返す。 |
 | **メッセージ / プレゼンテーション層** | `spreadsheet/Discord操作.js`<br>(`DiscordService` & フォーマッター) | ・Discord Webhook へのメッセージ（本文・リッチ Embed）整形・送信。<br>・設定駆動（`REMIND_CONFIGS`）によるリマインド通知（締切・先着・リセール・入金）の一元送信（`sendRemindNotification`）、新規申込・カレンダー登録・明日の予定通知における Embed カード生成（`formatRemindEmbed`, `formatCalendarEventEmbed`）、および説明欄 URL からの OGP 画像取得・展開（`fetchOgpImage`）。<br>・Discord Bot REST API によるイベントテキストチャンネル動的生成（サニタイズ・トピック設定・初回Embed投稿）。<br>・Bot REST API 汎用クライアント（`fetchDiscordApi`）による安全なHTTP通信・プロキシ対応・認証ヘッダーカプセル化。 |

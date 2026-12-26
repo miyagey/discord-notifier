@@ -27,9 +27,10 @@ const ImportService = {
    * 認証はクエリパラメータ等から渡される authToken のみで行い、payload.token は参照しない。
    * @param {UpsertEventApplicationsRequest} payload - リクエストJSONオブジェクト
    * @param {string} [authToken] - クエリパラメータから取得した認証トークン
+   * @param {{ parseError?: string }} [meta] - HTTP入口側で検出したボディ解析エラー情報
    * @returns {UpsertEventApplicationsResponse}
    */
-  handleUpsertEventApplications(payload, authToken) {
+  handleUpsertEventApplications(payload, authToken, meta) {
     const dryRun = Boolean(payload && payload.dryRun === true);
 
     if (!this.verifyToken(authToken)) {
@@ -38,6 +39,15 @@ const ImportService = {
         dryRun: dryRun,
         result: 'unauthorized',
         warnings: ['認証に失敗しました。']
+      });
+    }
+
+    if (meta && meta.parseError) {
+      return this.buildResponse({
+        success: false,
+        dryRun: false,
+        result: 'validation_error',
+        warnings: [meta.parseError]
       });
     }
 
@@ -266,12 +276,11 @@ const ImportService = {
   },
 
   // ==================================================
-  // 3. 既存サービス層を利用した登録処理
+  // 3. イベント登録サービスへの委譲処理
   // ==================================================
 
   /**
-   * 新規イベントと申込一式を登録する
-   * 二重化防止のため、シート書き込みを先に行い、成功後にカレンダー・Discord連携を行う。
+   * 新規イベントと申込一式を登録する（EventRegistrationService へ委譲）
    * @param {UpsertEventApplicationsRequest} req
    * @param {{ candidateEventIds?: string[], initialWarnings?: string[], sharedChannelId?: string|null }} [context]
    * @returns {UpsertEventApplicationsResponse}
@@ -284,23 +293,24 @@ const ImportService = {
       ? context.sharedChannelId
       : null;
 
-    const sanitizedEventDto = {
-      brand: sanitizeSheetCellValue(req.event.brand),
-      eventName: sanitizeSheetCellValue(req.event.name),
+    const eventDto = {
+      brand: req.event.brand,
+      eventName: req.event.name,
       startDate: req.event.startDate,
       endDate: req.event.endDate,
-      location: sanitizeSheetCellValue(req.event.location),
-      description: sanitizeSheetCellValue(req.event.summary),
-      discordChannelId: sharedChannelId || ''
+      location: req.event.location,
+      description: req.event.summary
     };
 
-    // 1. イベントマスターシートへ先に挿入（失敗時に外部予定・チャンネルを残さない）
-    let eventId = null;
-    try {
-      eventId = SheetService.insertEvent(sanitizedEventDto, '');
-    } catch (sheetErr) {
-      logError('ImportService.registerNewEvent.insertEvent', sheetErr);
-      warnings.push(`シートへのイベント書き込みが失敗しました: ${sheetErr.message}`);
+    const eventResult = EventRegistrationService.registerEvent({
+      event: eventDto,
+      discordChannel: discordChannelOpt,
+      notify: req.options.notify,
+      sharedChannelId: sharedChannelId
+    });
+    eventResult.warnings.forEach(w => warnings.push(w));
+
+    if (!eventResult.success) {
       return this.buildResponse({
         success: false,
         dryRun: false,
@@ -313,66 +323,12 @@ const ImportService = {
       });
     }
 
-    const createdEventDto = { ...sanitizedEventDto, id: eventId };
-
-    // 2. Google カレンダー同期 & ID書き戻し & カレンダー通知
-    try {
-      const calId = CalendarService.createAllDayEvent(createdEventDto);
-      if (!calId) {
-        warnings.push(`Google カレンダーへの予定登録がスキップまたは失敗しました (${eventId})。`);
-      } else {
-        const updatedCal = SheetService.updateCalendarEventId(eventId, calId);
-        if (!updatedCal) {
-          warnings.push(`Google カレンダー予定 (${calId}) のシート書き戻しに失敗しました (${eventId})。`);
-        }
-        if (req.options.notify) {
-          DiscordService.notifyNewCalendarEvent([createdEventDto]);
-        }
-      }
-    } catch (calErr) {
-      logError('ImportService.registerNewEvent.calendarSync', calErr);
-      warnings.push(`カレンダー同期または通知に失敗しました (${eventId}): ${calErr.message}`);
-    }
-
-    // 3. Discord チャンネルの扱い（create: 新規作成 / share: 既存共有 / none: 作成しない）
-    let resultDiscordChannelId = null;
-    if (discordChannelOpt.mode === 'share') {
-      resultDiscordChannelId = sharedChannelId;
-    } else if (discordChannelOpt.mode === 'create') {
-      let createdChannelId = null;
-      let createFailed = false;
-      try {
-        createdChannelId = DiscordService.createEventChannel(createdEventDto);
-      } catch (chErr) {
-        createFailed = true;
-        logError('ImportService.registerNewEvent.createEventChannel', chErr);
-        warnings.push(`Discord チャンネル作成に失敗しました (${eventId}): ${chErr.message}`);
-      }
-
-      if (!createFailed && !createdChannelId) {
-        warnings.push(`Discord チャンネルの作成がスキップまたは失敗しました (${eventId})。`);
-      } else if (createdChannelId) {
-        resultDiscordChannelId = createdChannelId;
-        createdEventDto.discordChannelId = createdChannelId;
-        try {
-          const updatedCh = SheetService.updateDiscordChannelId(eventId, createdChannelId);
-          if (!updatedCh) {
-            warnings.push(`Discord チャンネル (${createdChannelId}) のシート書き戻しに失敗しました (${eventId})。`);
-          }
-        } catch (writeBackErr) {
-          logError('ImportService.registerNewEvent.updateDiscordChannelId', writeBackErr);
-          warnings.push(`Discord チャンネル (${createdChannelId}) 作成後にシート書き戻しが失敗しました (${eventId}): ${writeBackErr.message}`);
-        }
-      }
-    }
-
-    // 4. 申込のリクエスト内重複分類と登録
-    const classified = classifyApplications(req.applications, eventId, []);
+    const classified = classifyApplications(req.applications, eventResult.eventId, []);
     classified.warnings.forEach(w => warnings.push(w));
 
     const { addedIds, failedCount } = this.registerApplications(
       classified.toAdd,
-      createdEventDto,
+      eventResult.event,
       req.options.notify,
       classified.skippedApplications,
       warnings
@@ -389,8 +345,8 @@ const ImportService = {
       success: success,
       dryRun: false,
       result: result,
-      eventId: eventId,
-      discordChannelId: resultDiscordChannelId,
+      eventId: eventResult.eventId,
+      discordChannelId: eventResult.discordChannelId,
       createdEvent: true,
       candidateEventIds: candidateEventIds,
       addedApplicationIds: addedIds,
@@ -400,7 +356,7 @@ const ImportService = {
   },
 
   /**
-   * 申込配列を順次登録し、必要に応じて Discord 通知を行う
+   * 申込配列を順次登録する（EventRegistrationService へ委譲）
    * @param {ImportApplicationInput[]} applications
    * @param {EventDto} parentEvent
    * @param {boolean} shouldNotify
@@ -414,32 +370,15 @@ const ImportService = {
 
     for (let i = 0; i < applications.length; i++) {
       const app = applications[i];
-      const sheetAppDto = {
-        eventId: parentEvent.id,
-        brand: parentEvent.brand || '',
-        eventName: parentEvent.eventName || '',
-        applyName: sanitizeSheetCellValue(app.applyName),
-        startDatetime: app.startDatetime || '',
-        endDatetime: app.endDatetime || '',
-        resultDatetime: app.resultDatetime || '',
-        payEndDatetime: app.payEndDatetime || '',
-        method: sanitizeSheetCellValue(app.method || '')
-      };
+      const appResult = EventRegistrationService.registerApplication({
+        application: app,
+        parentEvent: parentEvent,
+        notify: shouldNotify
+      });
+      appResult.warnings.forEach(w => warnings.push(w));
 
-      const notifyAppDto = {
-        ...sheetAppDto,
-        applyName: app.applyName,
-        method: app.method || ''
-      };
-
-      let applyId = '';
-      try {
-        applyId = SheetService.insertApplication(sheetAppDto);
-        addedIds.push(applyId);
-      } catch (insertErr) {
+      if (!appResult.success) {
         failedCount++;
-        logError('ImportService.registerApplications.insertApplication', insertErr);
-        warnings.push(`申込「${app.applyName}」の登録に失敗しました: ${insertErr.message}`);
         skippedApplications.push({
           applyName: app.applyName,
           reason: 'insert_failed',
@@ -448,14 +387,7 @@ const ImportService = {
         continue;
       }
 
-      if (shouldNotify) {
-        try {
-          DiscordService.notifyNewApplication(notifyAppDto);
-        } catch (notifyErr) {
-          logError('ImportService.registerApplications.notifyDiscord', notifyErr);
-          warnings.push(`申込「${app.applyName}」(${applyId}) 登録後の Discord 通知に失敗しました: ${notifyErr.message}`);
-        }
-      }
+      addedIds.push(appResult.applyId);
     }
 
     return { addedIds, failedCount };
