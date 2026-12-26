@@ -1,7 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import fs from 'fs';
-import path from 'path';
-import vm from 'vm';
+import { loadGasScripts } from './helpers/gasLoader.js';
 
 function createCalendarContext(options = {}) {
   const existingEvents = new Map();
@@ -51,12 +49,7 @@ function createCalendarContext(options = {}) {
     }
   };
 
-  const commonJs = fs.readFileSync(path.resolve(__dirname, '../spreadsheet/共通関数.js'), 'utf8');
-  const calendarJs = fs.readFileSync(path.resolve(__dirname, '../spreadsheet/カレンダー操作.js'), 'utf8');
-
-  vm.createContext(context);
-  vm.runInContext(commonJs, context);
-  const CalendarService = vm.runInContext(`${calendarJs};\nCalendarService;`, context);
+  const CalendarService = loadGasScripts(context, ['カレンダー操作.js'], 'CalendarService');
 
   return { CalendarService, calendar, createdEvents };
 }
