@@ -3,6 +3,20 @@
 // ==================================================
 
 
+/** 「イベントマスター」シートの列インデックス（0始まり） */
+const MASTER_COL = {
+  ID: 0,                 // A列: イベントID
+  BRAND: 1,              // B列: ブランド名
+  EVENT_NAME: 2,         // C列: イベント名
+  START_DATE: 3,         // D列: 開始日
+  END_DATE: 4,           // E列: 終了日
+  LOCATION: 5,           // F列: 会場
+  SUMMARY: 6,            // G列: イベント概要
+  CAL_ID: 7,             // H列: カレンダー登録ID
+  STATUS: 8,             // I列: ステータス (数式)
+  DISCORD_CHANNEL_ID: 9  // J列: Discord チャンネルID
+};
+
 const EventRepository = {
 
   /**
@@ -11,7 +25,7 @@ const EventRepository = {
    * @returns {Array<Object>}
    */
   fetchEvents(masterSheet) {
-    const sheet = masterSheet || SheetAccess.getMasterSheet();
+    const sheet = masterSheet || this.getMasterSheet();
     if (!sheet) return [];
 
     const data = sheet.getDataRange().getValues();
@@ -53,7 +67,7 @@ const EventRepository = {
    * @returns {EventDto[]}
    */
   fetchUnregisteredCalendarEvents() {
-    const masterSheet = SheetAccess.getMasterSheet();
+    const masterSheet = this.getMasterSheet();
     if (!masterSheet) return [];
 
     const data = masterSheet.getDataRange().getValues();
@@ -93,7 +107,7 @@ const EventRepository = {
    * @param {string} calId - カレンダーイベントID
    */
   updateMasterCalendarId(rowIndex, calId) {
-    const masterSheet = SheetAccess.getMasterSheet();
+    const masterSheet = this.getMasterSheet();
     if (masterSheet && rowIndex > 1) {
       masterSheet.getRange(rowIndex, MASTER_COL.CAL_ID + 1).setValue(calId);
     }
@@ -107,7 +121,7 @@ const EventRepository = {
    */
   updateCalendarEventId(eventId, calId) {
     if (!eventId || !calId) return false;
-    const sheet = SheetAccess.getMasterSheet();
+    const sheet = this.getMasterSheet();
     if (!sheet) return false;
 
     const values = sheet.getDataRange().getValues();
@@ -129,7 +143,7 @@ const EventRepository = {
    */
   updateDiscordChannelId(eventId, discordChannelId) {
     if (!eventId || !discordChannelId) return false;
-    const sheet = SheetAccess.getMasterSheet();
+    const sheet = this.getMasterSheet();
     if (!sheet) return false;
 
     const values = sheet.getDataRange().getValues();
@@ -150,11 +164,11 @@ const EventRepository = {
    * @returns {string} 発行されたイベントID (EV-xxx)
    */
   insertEvent(data, calId) {
-    const sheet = SheetAccess.getMasterSheet();
+    const sheet = this.getMasterSheet();
     if (!sheet) throw new Error("「イベントマスター」シートが見つかりません。");
 
     const values = sheet.getDataRange().getValues();
-    const eventId = SheetAccess.generateNextId(values, MASTER_COL.ID, 'EV');
+    const eventId = generateNextId(values, MASTER_COL.ID, 'EV');
     const nextRow = sheet.getLastRow() + 1;
 
     const masterIfsFormula = `=IFS(
@@ -190,7 +204,7 @@ const EventRepository = {
    * @param {EventDto} data - イベントDTO
    */
   updateEventRow(data) {
-    const masterSheet = SheetAccess.getMasterSheet();
+    const masterSheet = this.getMasterSheet();
     if (!masterSheet) throw new Error("「イベントマスター」シートが見つかりません。");
 
     const values = masterSheet.getDataRange().getValues();
@@ -220,7 +234,7 @@ const EventRepository = {
     masterSheet.getRange(targetRow, MASTER_COL.SUMMARY + 1).setValue(description);
 
     // 申し込み管理シート側のブランド・イベント名も同期更新
-    const applySheet = SheetAccess.getApplySheet();
+    const applySheet = ApplicationRepository.getApplySheet();
     if (applySheet) {
       const applyValues = applySheet.getDataRange().getValues();
       for (let j = 1; j < applyValues.length; j++) {
@@ -231,5 +245,14 @@ const EventRepository = {
       }
     }
   }
+,
 
+  /**
+   * 「イベントマスター」シートを取得
+   * @returns {GoogleAppsScript.Spreadsheet.Sheet|null}
+   */
+  getMasterSheet() {
+    const ss = getSpreadsheet();
+    return ss ? ss.getSheetByName("イベントマスター") : null;
+  }
 };

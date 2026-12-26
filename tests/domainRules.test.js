@@ -81,7 +81,7 @@ beforeAll(() => {
     ApplicationRepository
   ] = loadGasScripts(
     context,
-    ['infrastructure/シートアクセス.js', 'infrastructure/イベントリポジトリ.js', 'infrastructure/申込リポジトリ.js'],
+    ['infrastructure/イベントリポジトリ.js', 'infrastructure/申込リポジトリ.js'],
     '[isDeadlineRemindTarget, isFirstComeRemindTarget, isResaleRemindTarget, isPaymentRemindTarget, isUnregisteredCalendarEvent, EventRepository, ApplicationRepository]'
   );
 });

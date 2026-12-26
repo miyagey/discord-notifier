@@ -3,6 +3,21 @@
 // ==================================================
 
 
+/** 「申し込み管理」シートの列インデックス（0始まり） */
+const APPLY_COL = {
+  APPLY_ID: 0,       // A列: 申し込みID
+  EVENT_ID: 1,       // B列: イベントID
+  BRAND: 2,          // C列: ブランド名
+  EVENT_NAME: 3,     // D列: イベント名
+  APPLY_NAME: 4,     // E列: 受付区分/申し込み名称
+  START_DATE: 5,     // F列: 申込開始日時
+  END_DATE: 6,       // G列: 申込締切日時
+  APPLY_METHOD: 7,   // H列: 申込方法
+  RESULT_DATE: 8,    // I列: 当落発表日時
+  PAY_END_DATE: 9,   // J列: 入金締切日時
+  STATUS: 10         // K列: ステータス
+};
+
 const ApplicationRepository = {
 
   /**
@@ -12,7 +27,7 @@ const ApplicationRepository = {
    * @returns {Array<Object>}
    */
   fetchApplications(applySheet, events) {
-    const sheet = applySheet || SheetAccess.getApplySheet();
+    const sheet = applySheet || this.getApplySheet();
     if (!sheet) return [];
 
     const data = sheet.getDataRange().getValues();
@@ -73,12 +88,12 @@ const ApplicationRepository = {
    * @returns {ApplicationDto[]}
    */
   fetchDeadlineApplyItems(baseDate = new Date()) {
-    const applyData = SheetAccess.getApplyData();
+    const applyData = this.getApplyData();
     if (applyData.length <= 1) return [];
 
     return applyData
       .slice(1)
-      .map(row => SheetAccess.extractApplyFilterItem(row))
+      .map(row => this.extractApplyFilterItem(row))
       .filter(item => isDeadlineRemindTarget(item, baseDate))
       .map(item => ({
         id: item.id,
@@ -97,12 +112,12 @@ const ApplicationRepository = {
    * @returns {ApplicationDto[]}
    */
   fetchFirstComeApplyItems(baseDate = new Date()) {
-    const applyData = SheetAccess.getApplyData();
+    const applyData = this.getApplyData();
     if (applyData.length <= 1) return [];
 
     return applyData
       .slice(1)
-      .map(row => SheetAccess.extractApplyFilterItem(row))
+      .map(row => this.extractApplyFilterItem(row))
       .filter(item => isFirstComeRemindTarget(item, baseDate))
       .map(item => ({
         id: item.id,
@@ -121,12 +136,12 @@ const ApplicationRepository = {
    * @returns {ApplicationDto[]}
    */
   fetchResaleApplyItems(baseDate = new Date()) {
-    const applyData = SheetAccess.getApplyData();
+    const applyData = this.getApplyData();
     if (applyData.length <= 1) return [];
 
     return applyData
       .slice(1)
-      .map(row => SheetAccess.extractApplyFilterItem(row))
+      .map(row => this.extractApplyFilterItem(row))
       .filter(item => isResaleRemindTarget(item, baseDate))
       .map(item => ({
         id: item.id,
@@ -145,12 +160,12 @@ const ApplicationRepository = {
    * @returns {ApplicationDto[]}
    */
   fetchPaymentApplyItems(baseDate = new Date()) {
-    const applyData = SheetAccess.getApplyData();
+    const applyData = this.getApplyData();
     if (applyData.length <= 1) return [];
 
     return applyData
       .slice(1)
-      .map(row => SheetAccess.extractApplyFilterItem(row))
+      .map(row => this.extractApplyFilterItem(row))
       .filter(item => isPaymentRemindTarget(item, baseDate))
       .map(item => ({
         id: item.id,
@@ -169,7 +184,7 @@ const ApplicationRepository = {
    * @returns {string} 発行された申し込みID (AP-xxx)
    */
   insertApplication(data) {
-    const applySheet = SheetAccess.getApplySheet();
+    const applySheet = this.getApplySheet();
     if (!applySheet) throw new Error("「申し込み管理」シートが見つかりません。");
 
     let eventId = data.eventId || '';
@@ -178,7 +193,7 @@ const ApplicationRepository = {
 
     // イベントマスターから補完
     if (eventId && (!brand || !eventName)) {
-      const masterSheet = SheetAccess.getMasterSheet();
+      const masterSheet = EventRepository.getMasterSheet();
       if (masterSheet) {
         const mValues = masterSheet.getDataRange().getValues();
         for (let i = 1; i < mValues.length; i++) {
@@ -192,7 +207,7 @@ const ApplicationRepository = {
     }
 
     const values = applySheet.getDataRange().getValues();
-    const applyId = SheetAccess.generateNextId(values, APPLY_COL.APPLY_ID, 'AP');
+    const applyId = generateNextId(values, APPLY_COL.APPLY_ID, 'AP');
     const nextRow = applySheet.getLastRow() + 1;
 
     const ifsFormula = `=IFS(
@@ -225,7 +240,7 @@ const ApplicationRepository = {
    * @param {ApplicationDto} data - 申込DTO
    */
   updateApplicationRow(data) {
-    const applySheet = SheetAccess.getApplySheet();
+    const applySheet = this.getApplySheet();
     if (!applySheet) throw new Error("「申し込み管理」シートが見つかりません。");
 
     const values = applySheet.getDataRange().getValues();
@@ -246,7 +261,7 @@ const ApplicationRepository = {
     let eventName = data.eventName || '';
 
     if (data.eventId && (!brand || !eventName)) {
-      const masterSheet = SheetAccess.getMasterSheet();
+      const masterSheet = EventRepository.getMasterSheet();
       if (masterSheet) {
         const mValues = masterSheet.getDataRange().getValues();
         for (let i = 1; i < mValues.length; i++) {
@@ -269,5 +284,42 @@ const ApplicationRepository = {
     applySheet.getRange(targetRow, APPLY_COL.RESULT_DATE + 1).setValue(data.resultDatetime || '');
     applySheet.getRange(targetRow, APPLY_COL.PAY_END_DATE + 1).setValue(data.payEndDatetime || '');
   }
+,
 
+  /**
+   * 「申し込み管理」シートを取得
+   * @returns {GoogleAppsScript.Spreadsheet.Sheet|null}
+   */
+  getApplySheet() {
+    const ss = getSpreadsheet();
+    return ss ? ss.getSheetByName("申し込み管理") : null;
+  },
+
+  /**
+   * 申し込み管理シートの行をドメイン抽出判定用オブジェクトへ変換する（内部ヘルパー）
+   * @param {Array<any>} row - シート行配列
+   * @returns {Object}
+   */
+  extractApplyFilterItem(row) {
+    return {
+      id: row[APPLY_COL.APPLY_ID],
+      eventId: row[APPLY_COL.EVENT_ID],
+      brand: String(row[APPLY_COL.BRAND] || '').trim(),
+      eventName: String(row[APPLY_COL.EVENT_NAME] || '').trim(),
+      applyName: row[APPLY_COL.APPLY_NAME] || '',
+      startDate: row[APPLY_COL.START_DATE],
+      endDate: row[APPLY_COL.END_DATE],
+      payEndDate: row[APPLY_COL.PAY_END_DATE],
+      method: row[APPLY_COL.APPLY_METHOD] || ''
+    };
+  },
+
+  /**
+   * 「申し込み管理」シートの全行データを取得
+   * @returns {Array<Array<any>>}
+   */
+  getApplyData() {
+    const sheet = this.getApplySheet();
+    return sheet ? sheet.getDataRange().getValues() : [];
+  }
 };

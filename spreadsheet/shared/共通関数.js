@@ -258,3 +258,44 @@ function hasDisallowedControlChars(str) {
   if (typeof str !== 'string') return false;
   return /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(str);
 }
+
+// ==================================================
+// 【スプレッドシート取得・採番（リポジトリ共通）】
+// ==================================================
+
+/**
+ * 共通スプレッドシートオブジェクトを取得
+ * @returns {GoogleAppsScript.Spreadsheet.Spreadsheet|null}
+ */
+function getSpreadsheet() {
+  try {
+    if (COMMON_SHEET_URL) {
+      return SpreadsheetApp.openByUrl(COMMON_SHEET_URL);
+    }
+    return SpreadsheetApp.getActiveSpreadsheet();
+  } catch (e) {
+    logError("getSpreadsheet", e);
+    return null;
+  }
+}
+
+/**
+ * シートデータから指定プレフィックスの連番IDを自動発行する
+ * @param {Array<Array<any>>} values - シートデータ配列
+ * @param {number} colIndex - ID列のインデックス
+ * @param {string} prefix - IDプレフィックス (例: 'EV', 'AP')
+ * @returns {string} 連番ID (例: 'EV-001')
+ */
+function generateNextId(values, colIndex, prefix) {
+  let maxIdNum = 0;
+  const regex = new RegExp(`^${prefix}-(\\d+)$`);
+  for (let i = 1; i < values.length; i++) {
+    const idStr = String(values[i][colIndex] || '');
+    const match = idStr.match(regex);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (num > maxIdNum) maxIdNum = num;
+    }
+  }
+  return `${prefix}-${String(maxIdNum + 1).padStart(3, '0')}`;
+}
