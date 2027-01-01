@@ -1,6 +1,6 @@
 # Webアプリ詳細設計書 (`docs/design/WEBAPP_DESIGN.md`)
 
-本ドキュメントは、Webアプリ画面の構成・表示仕様、データ取得、フォーム連携フロー、および単一ファイル構成の制約を管理します。本文はドメイン用語で記述し、実装との対応は末尾の [実装との対応](#5-実装との対応) に集約します。
+本ドキュメントは、Webアプリ画面の構成・表示仕様、データ取得、フォーム連携フロー、および単一ファイル構成の制約を管理します。本文はドメイン用語で記述し、実装名は書きません。ファイルと役割の対応は [システムアーキテクチャ](../ARCHITECTURE.md) を参照してください。
 
 - **RPC 入出力契約**: [API インターフェース仕様書](../API_SPEC.md#3-webアプリ-rpc-api)
 - **登録・更新処理本体**: [API・登録フロー詳細設計](API_DESIGN.md#2-登録フロー本体)
@@ -94,20 +94,3 @@
 - サーバー側テンプレート評価で初期データを注入する方式のため、静的配信サーバーを持たない実行環境では外部 CSS/JS ファイルへ分割して直接読み込めません。
 - テンプレート記法はサーバー配信時に評価される前提のため、ローカルで直接開いた場合の単独プレビューと完全には両立しません（未評価の記法はそのまま残ります）。
 - ローカル単独での UI 確認は、モック分岐を利用して行います。
-
----
-
-## 5. 実装との対応
-
-| ドメイン概念・要素 | 実装ファイル / 関数・ID・記法 |
-| :--- | :--- |
-| Webアプリ入口・配信 | `src/interface/WebApp.js`（`doGet`, `HtmlService.createTemplateFromFile('interface/index')`） |
-| 単一ファイル画面 | `src/interface/index.html`（CSS `-webkit-line-clamp: 3`, `.expanded`） |
-| 初期データ注入 | `WebApp.js` の `template.initialData = JSON.stringify(getAppData())` と `index.html` の `const serverData = <?= (typeof initialData !== 'undefined') ? initialData : 'null' ?>;` |
-| RPC 呼び出し | `google.script.run` 経由で `getAppData`, `createEvent`, `updateEvent`, `createApplication`, `updateApplication` |
-| アーカイブ判定 | `index.html`（`isEventArchived`, `isApplicationArchived`） |
-| URL 短縮表示 | `index.html`（`formatTextWithUrls`: 既定 35 文字, `formatMethodText`: 45 文字, `target="_blank" rel="noopener noreferrer"`, `title` 属性） |
-| 申込フォーム・選択肢制御 | `index.html`（`#ticketFormModal`, `openTicketFormModal`, `handleTicketFormSubmit`） |
-| イベントフォーム・共有元選択 | `index.html`（`#eventFormModal`, `#efShareSourceGroup`, `#efSaveSummaryList`, `populateShareSourceOptions`, `handleEventFormSubmit`） |
-| 再取得・モック動作 | `index.html`（`#refreshBtn`, `fetchDataFromServer`, `generateMockData`） |
-| 登録・更新処理本体 | `src/application/EventRegistrationService.js` |

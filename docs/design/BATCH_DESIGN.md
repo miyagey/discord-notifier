@@ -1,6 +1,6 @@
 # 定期通知バッチ・メンテナンス詳細設計書 (`docs/design/BATCH_DESIGN.md`)
 
-本ドキュメントは、定期実行する通知・同期バッチと、既存カレンダー予定の手動メンテナンスの詳細設計です。本文はドメイン用語で記述し、実装との対応は末尾の [実装との対応](#6-実装との対応) に集約します。
+本ドキュメントは、定期実行する通知・同期バッチと、既存カレンダー予定の手動メンテナンスの詳細設計です。本文はドメイン用語で記述し、実装名は書きません。ファイルと役割の対応は [システムアーキテクチャ](../ARCHITECTURE.md) を参照してください。
 
 - **Discord 通知全体仕様・カード構造**: [システム構造 & データ仕様書](../SYSTEM_SPEC.md#5-discord-通知仕様)
 - **一本道フロー規約・依存関係**: [システムアーキテクチャ](../ARCHITECTURE.md)
@@ -83,22 +83,3 @@
 - 付与済み予定および見つからない予定は安全にスキップします（冪等）。
 - 更新時は API レート配慮として **1 件ごとに 100ms** 待機します。
 - 実行ログに集計（対象総数 / 更新件数 / 付与済み件数 / 未検出件数）を出力します。
-
----
-
-## 6. 実装との対応
-
-| ドメイン概念・役割 | 実装ファイル / 関数・定数 |
-| :--- | :--- |
-| 定期バッチ入口 | `src/interface/NotificationBatch.js`（`remindEndDate`, `remindPaymentEndDate`, `registerEventsToCalendar`, `notifyTomorrowEvents`） |
-| 待機処理 | `Utilities.sleep(500)`（リマインド種別間）、`Utilities.sleep(100)`（タイトル移行 1 件ごと） |
-| 抽出業務ルール | `src/domain/DomainRules.js`（`isDeadlineRemindTarget`, `isFirstComeRemindTarget`, `isResaleRemindTarget`, `isPaymentRemindTarget`, `isUnregisteredCalendarEvent`） |
-| 申込抽出取得 | `src/infrastructure/ApplicationRepository.js`（`fetchDeadlineApplyItems`, `fetchFirstComeApplyItems`, `fetchResaleApplyItems`, `fetchPaymentApplyItems`。内部共通: `fetchFilteredApplyItems`） |
-| 未登録イベント取得 | `src/infrastructure/EventRepository.js`（`fetchUnregisteredCalendarEvents`） |
-| 翌日予定取得・終日作成・タイトル移行 | `src/infrastructure/CalendarClient.js`（`getTomorrowEvents`, `buildAllDayEventParams`, `appendCalendarSystemSuffix`, `appendSystemSuffixToExistingEvents`） |
-| 未登録同期オーケストレーション | `src/application/EventRegistrationService.js`（`syncUnregisteredCalendarEvents`） |
-| 通知送信 | `src/infrastructure/DiscordClient.js`（`sendRemindNotification`, `notifyTomorrowEvents`） |
-| リマインド種別設定・文面 | `src/infrastructure/DiscordFormatter.js`（`REMIND_CONFIGS` getter: `APPLY` / `FIRST_COME` / `RESALE` / `PAYMENT`） |
-| 通知先キー・Webアプリ URL | `WEBHOOK_APPLY`, `WEBHOOK_PAYMENT`, `WEBHOOK_CALENDAR`, `WEBAPP_URL`（`src/shared/Config.js`） |
-| タイトル移行手動スクリプト | `src/shared/Maintenance.js`（`migrateCalendarEventTitles`。ログ項目: `totalWithCalId` / `updated` / `alreadySuffixed` / `notFound`） |
-| ログ出力 | `Logger.log` |

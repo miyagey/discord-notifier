@@ -82,7 +82,7 @@ flowchart TB
 
 ## 3. データエンティティ定義
 
-データストアの列構造や数式の実装詳細は、末尾の [実装との対応](#6-実装との対応) に集約します。
+データストアの列構造や数式の実装詳細は書きません。
 
 ### 3.1 イベント (`EventDto`)
 
@@ -175,26 +175,3 @@ flowchart TB
 | :--- | :--- | :--- | :--- |
 | **申込系カード** | `📅 【ブランド】イベント名` | `受付区分`、時間項目（リマインド時は `締切時刻` / `開始日時` / `締切日時` / `入金締切`、新規登録時は `申込締切`・`入金締切`）、`申込方法`（最大 1024 文字） | 申込方法が単一行 URL の場合、カード自体をリンク化し、本文は `[チケットページを開く](<URL>)` と表示 |
 | **カレンダー・予定系カード** | `📅 【ブランド】イベント名` | `期間`（日付範囲または時間帯）、`会場`、`概要`（HTML タグを自動除去） | 概要内の最初の URL をカードリンクに設定。遷移先の `og:image`（または `twitter:image`）取得時はバナー画像を表示 |
-
----
-
-## 6. 実装との対応
-
-| ドメイン概念 | 実装ファイル / 定義 | 備考 |
-| :--- | :--- | :--- |
-| イベントデータストア | `src/infrastructure/EventRepository.js`（シート名: イベントマスター） | 列定数 `MASTER_COL` はファイル内に閉蔽 |
-| 申込データストア | `src/infrastructure/ApplicationRepository.js`（シート名: 申し込み管理） | 列定数 `APPLY_COL` はファイル内に閉蔽 |
-| DTO 型定義 | `src/shared/Types.js` | `EventDto`, `ApplicationDto` 等 |
-| ステータス計算（アプリ側） | `src/domain/DomainRules.js` | `calculateEventStatus`, `calculateApplicationStatus` |
-| ステータス数式（イベント） | `src/infrastructure/EventRepository.js` | `=IFS(ISBLANK(D2), "未設定", TODAY() < INT(D2), "開催前", TODAY() <= INT(IF(ISBLANK(E2), D2, E2)), "開催期間", TRUE, "開催終了")` |
-| ステータス数式（申込） | `src/infrastructure/ApplicationRepository.js` | `=IFS(AND(NOT(ISBLANK(F2)), NOW() < F2), "開始前", AND(NOT(ISBLANK(G2)), NOW() <= G2), "受付期間", AND(NOT(ISBLANK(I2)), NOW() < I2), "抽選終了・当落確認前", AND(NOT(ISBLANK(J2)), NOW() <= J2), "当落確認・入金期間", TRUE, "期間終了")` |
-| イベントシート列対応 | `MASTER_COL`（0 始まり） | A:イベントID / B:ブランド名 / C:イベント名 / D:開始日 / E:終了日 / F:会場 / G:イベント概要 / H:カレンダー登録ID / I:ステータス(数式) / J:Discord チャンネルID |
-| 申込シート列対応 | `APPLY_COL`（0 始まり） | A:申し込みID / B:イベントID / C:ブランド名 / D:イベント名 / E:受付区分/申し込み名称 / F:申込開始日時 / G:申込締切日時 / H:申込方法 / I:当落発表日時 / J:入金締切日時 / K:ステータス(数式) |
-| 通知カード整形 | `src/infrastructure/DiscordFormatter.js` | `formatRemindEmbed`, `formatCalendarEventEmbed` |
-| 申込通知先 | `WEBHOOK_APPLY` | `src/shared/Config.js`（Script Properties / ローカル設定） |
-| 入金通知先 | `WEBHOOK_PAYMENT` | `src/shared/Config.js` |
-| カレンダー通知先 | `WEBHOOK_CALENDAR` | `src/shared/Config.js` |
-| Webアプリ入口・画面 | `src/interface/WebApp.js`, `src/interface/index.html` | `HtmlService` 利用の単一ファイル構成 |
-| 外部取込制御 | `src/application/ImportService.js` | `LockService` による直列化 |
-| 定期通知バッチ | `src/interface/NotificationBatch.js` | 時間主導型トリガー 4 関数 |
-| 手動メンテナンス | `src/shared/Maintenance.js` | `migrateCalendarEventTitles` |

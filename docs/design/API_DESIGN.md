@@ -1,6 +1,6 @@
 # API・登録フロー詳細設計書 (`docs/design/API_DESIGN.md`)
 
-本ドキュメントは、外部取込の受付制御、イベント照合・申込分類、および Webアプリと外部取込で共有する登録フローの詳細設計です。本文はドメイン用語で記述し、実装との対応は末尾の [実装との対応](#7-実装との対応) に集約します。
+本ドキュメントは、外部取込の受付制御、イベント照合・申込分類、および Webアプリと外部取込で共有する登録フローの詳細設計です。本文はドメイン用語で記述し、実装名は書きません。ファイルと役割の対応は [システムアーキテクチャ](../ARCHITECTURE.md) を参照してください。
 
 - **利用者向け入出力契約**: [API インターフェース仕様書](../API_SPEC.md)
 - **Webアプリ画面側フロー**: [Webアプリ詳細設計](WEBAPP_DESIGN.md)
@@ -229,24 +229,3 @@ Webアプリ、外部取込、定期バッチの 3 箇所から共有する登�
 
 - セルへ保存する文字列の先頭が `/^[\s]*[=+\-@\t\r]/` に一致する場合、先頭に `'` を付与して数式解釈を防ぎます。
 - 適用対象はイベントの「ブランド・イベント名・会場・概要」および申込の「受付名・申込方法」です。
-
----
-
-## 7. 実装との対応
-
-| ドメイン概念・役割 | 実装ファイル / オブジェクト・関数・定数 |
-| :--- | :--- |
-| 取込受付 | `src/interface/WebApp.js`（`doPost`） |
-| 取込制御 | `src/application/ImportService.js`（`ImportService.handleUpsertEventApplications`, `validate*`, `IMPORT_LIMITS`, `IMPORT_MAX_APPLICATIONS = 50`） |
-| 排他制御 | `src/application/ImportService.js`（`LockService.getScriptLock().waitLock(30000)`, `IMPORT_LOCK_TIMEOUT_MS = 30000`, `releaseLock()`） |
-| 登録フロー本体 | `src/application/EventRegistrationService.js`（`registerEvent`, `updateEvent`, `registerApplication`, `syncUnregisteredCalendarEvents`） |
-| イベント照合・申込分類 | `src/domain/EventMatching.js`（`matchExistingEvent`, `classifyApplications`, `checkInRequestDuplicate`, `checkExistingApplicationMatch`, `isOverlappingDate`, `isNearOrOverlappingDate`, `EVENT_NEAR_DATE_DIFF_DAYS = 3`） |
-| 照合用正規化 | `src/domain/EventMatching.js`（`normalizeEventMatchText`, `normalizeMethodForMatch`, `normalizeUrlForMatch`, `extractNormalizedUrlSetKey`） |
-| 個別チャンネル設定規則 | `src/domain/DomainRules.js`（`validateDiscordChannelOption`, `resolveSharedDiscordChannel`, `DISCORD_CHANNEL_MODES`） |
-| イベント保存 | `src/infrastructure/EventRepository.js`（`fetchEvents`, `insertEvent`, `updateEventRow`, `updateCalendarEventId`, `updateCalendarEventIdByRow`, `updateDiscordChannelId`） |
-| 申込保存 | `src/infrastructure/ApplicationRepository.js`（`fetchApplications`, `insertApplication`, `syncParentEventInfo`） |
-| カレンダー連携 | `src/infrastructure/CalendarClient.js`（`createAllDayEvent`, `syncUpdatedEvent`） |
-| 通知・チャンネル連携 | `src/infrastructure/DiscordClient.js`（`notifyNewCalendarEvent`, `createEventChannel`, `notifyNewApplication`） |
-| 日付・URL・制御文字検証 | `src/shared/Utilities.js`（`isValidDateString`, `isValidDatetimeString`, `isValidHttpUrl`, `hasDisallowedControlChars`） |
-| 連番採番 | `src/shared/Utilities.js`（`generateNextId`） |
-| 数式無害化 | `src/shared/Utilities.js`（`sanitizeSheetCellValue`） |
