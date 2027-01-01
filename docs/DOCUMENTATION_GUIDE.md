@@ -18,7 +18,7 @@
     ├── API_SPEC.md                 # 5. 外部取込 API 入出力契約
     ├── DOCUMENTATION_GUIDE.md      # 6. 文書運用・記述方針・Mermaid 基準（本ファイル）
     └── design/                     # 機能別詳細設計（ドメイン用語で記述）
-        ├── BATCH_DESIGN.md         # 7. 定期通知バッチ・メンテナンス設計
+        ├── BATCH_DESIGN.md         # 7. 定期通知バッチ設計
         ├── API_DESIGN.md           # 8. 登録フロー・重複照合・検証・排他制御設計
         └── WEBAPP_DESIGN.md        # 9. Webアプリ画面・操作フロー設計
 ```

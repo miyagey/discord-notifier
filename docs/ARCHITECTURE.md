@@ -4,7 +4,7 @@
 
 > 📖 **共通データ仕様・用語集・Discord 通知仕様**: [docs/SYSTEM_SPEC.md](SYSTEM_SPEC.md)  
 > 🔌 **API インターフェース仕様**: [docs/API_SPEC.md](API_SPEC.md)  
-> ⚙️ **機能別詳細設計**: [API・登録フロー](design/API_DESIGN.md) / [定期バッチ・メンテナンス](design/BATCH_DESIGN.md) / [Webアプリ画面](design/WEBAPP_DESIGN.md)  
+> ⚙️ **機能別詳細設計**: [API・登録フロー](design/API_DESIGN.md) / [定期バッチ](design/BATCH_DESIGN.md) / [Webアプリ画面](design/WEBAPP_DESIGN.md)  
 > 📝 **記述方針・Mermaid 基準**: [docs/DOCUMENTATION_GUIDE.md](DOCUMENTATION_GUIDE.md)  
 > 🛠️ **セットアップ・コマンド・CI/CD**: [README.md](../README.md)
 
@@ -40,8 +40,7 @@ flowchart TD
         EventMatch["EventMatching.js<br>重複判定 / 照合用正規化 / 日付範囲判定"]
     end
 
-    subgraph SharedLayer ["5. shared/ (共通基盤・手動実行)"]
-        Maintenance["Maintenance.js<br>手動データ移行 (migrateCalendarEventTitles)"]
+    subgraph SharedLayer ["5. shared/ (共通基盤)"]
         SharedCore["Config.js / Types.js / Utilities.js<br>設定 / DTO型定義 / 純粋ユーティリティ"]
     end
 
@@ -62,9 +61,6 @@ flowchart TD
     Batch -->|"予定取得"| CalendarClient
     Batch -->|"未登録同期委譲"| EventReg
     Batch -->|"リマインド・予定通知"| DiscordClient
-
-    Maintenance -->|"イベント取得"| EventRepo
-    Maintenance -->|"タイトル一括更新"| CalendarClient
 
     ImportService -->|"登録委譲"| EventReg
     ImportService -->|"既存データ参照"| EventRepo
@@ -99,7 +95,7 @@ flowchart TD
 | **`application/`** | `EventRegistrationService.js` (`EventRegistrationService`)<br>`ImportService.js` (`ImportService`) | ユースケースのオーケストレーションを担当する。<br>・`EventRegistrationService`: Web UI と外部取込 API で共通利用する登録・更新フローを一元化（`registerEvent` / `updateEvent` / `syncUnregisteredCalendarEvents` / `registerApplication`）。シート登録後の外部連携失敗は警告 (`warnings`) として継続する。<br>・`ImportService`: 外部取込リクエストのトークン認証・入力検証・ポリシー分岐（`require_approval` / `create` / `skip`）・`LockService` 排他制御・レスポンス整形を担当し、実登録を `EventRegistrationService` へ委譲する。 |
 | **`domain/`** | `DomainRules.js`<br>`EventMatching.js` | 外部 API に依存しない純粋な業務ルールを担当する。<br>・`DomainRules.js`: ステータス計算、リマインド抽出判定、Discord チャンネルオプション規則（`DISCORD_CHANNEL_MODES` 等）。<br>・`EventMatching.js`: イベント重複判定（`matchExistingEvent`）、申込分類（`classifyApplications`）、日付範囲判定、照合用正規化。 |
 | **`infrastructure/`** | `EventRepository.js` (`EventRepository`)<br>`ApplicationRepository.js` (`ApplicationRepository`)<br>`CalendarClient.js` (`CalendarClient`)<br>`DiscordClient.js` (`DiscordClient`)<br>`DiscordFormatter.js` (`DiscordFormatter`) | 外部リソース操作・永続化・通知整形を担当する。<br>・`EventRepository`: 「イベントマスター」シート操作と `MASTER_COL` の完全隠蔽。他リポジトリ向けには `findEventBrandAndName` のみ公開。行番号指定のカレンダーID更新は `updateCalendarEventIdByRow`、ID指定の更新は `updateCalendarEventId` / `updateDiscordChannelId`（内部で `updateFieldByEventId` を共有）。<br>・`ApplicationRepository`: 「申し込み管理」シート操作と `APPLY_COL` の完全隠蔽。リマインド抽出は内部ヘルパー `fetchFilteredApplyItems` に集約。親イベント更新同期は `syncParentEventInfo` で提供。<br>・`CalendarClient`: Google カレンダー予定作成・同期・再作成・翌日予定取得・既存予定サフィックス移行。<br>・`DiscordClient`: Webhook 送信（429 リトライ・10 Embed 分割）、Bot REST API 汎用クライアント（`fetchDiscordApi`）、チャンネル作成・サニタイズ、OGP 画像取得。<br>・`DiscordFormatter`: 設定駆動の `REMIND_CONFIGS` および Embed 整形（I/O を持たない純粋層）。 |
-| **`shared/`** | `Config.js`<br>`Types.js`<br>`Utilities.js`<br>`Maintenance.js` | 横断利用する基盤および手動メンテナンス用エントリーポイント。<br>・`Config.js`: `config.local.js` または Script Properties からの設定値取得。<br>・`Types.js`: JSDoc `@typedef` による DTO 型スキーマの一元管理。<br>・`Utilities.js`: 日付整形、タイトル整形、HTML除去、URL抽出、基礎バリデーション、数式インジェクション対策、エラーログ、スプレッドシート取得 (`getSpreadsheet`)、連番採番 (`generateNextId`)。<br>・`Maintenance.js`: 手動実行用データ移行スクリプト（`migrateCalendarEventTitles`）。 |
+| **`shared/`** | `Config.js`<br>`Types.js`<br>`Utilities.js` | 横断利用する基盤。<br>・`Config.js`: `config.local.js` または Script Properties からの設定値取得。<br>・`Types.js`: JSDoc `@typedef` による DTO 型スキーマの一元管理。<br>・`Utilities.js`: 日付整形、タイトル整形、HTML除去、URL抽出、基礎バリデーション、数式インジェクション対策、エラーログ、スプレッドシート取得 (`getSpreadsheet`)、連番採番 (`generateNextId`)。 |
 
 ---
 

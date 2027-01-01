@@ -3,7 +3,7 @@
 本ドキュメントは、本システムの全体データフロー、用語集、データエンティティ、および共通 Discord 通知仕様の正本です。
 
 - **API 入出力契約**: [API インターフェース仕様書](API_SPEC.md)
-- **機能別詳細設計**: [API・登録フロー](design/API_DESIGN.md) / [定期バッチ・メンテナンス](design/BATCH_DESIGN.md) / [Webアプリ画面](design/WEBAPP_DESIGN.md)
+- **機能別詳細設計**: [API・登録フロー](design/API_DESIGN.md) / [定期バッチ](design/BATCH_DESIGN.md) / [Webアプリ画面](design/WEBAPP_DESIGN.md)
 - **レイヤー構造・設計原則**: [システムアーキテクチャ](ARCHITECTURE.md)
 - **開発環境・CI/CD**: [README](../README.md)
 - **記述ルール**: [ドキュメント運用ガイド](DOCUMENTATION_GUIDE.md)
@@ -143,14 +143,13 @@ flowchart TB
 
 ## 4. 機能構成の概要
 
-本システムは、Webアプリ、外部取込 API、定期通知バッチ、手動メンテナンスの 4 機能で構成します。
+本システムは、Webアプリ、外部取込 API、定期通知バッチの 3 機能で構成します。
 
 | 機能 | 概要 | 正本ドキュメント |
 | :--- | :--- | :--- |
-| **Webアプリ** | ブラウザからイベント・申込を閲覧・登録・更新・アーカイブ表示。個別チャンネル 3 択とカレンダー同期に対応。 | [Webアプリ詳細設計](design/WEBAPP_DESIGN.md) / [API 仕様](API_SPEC.md#3-webアプリ-rpc-api) |
+| **Webアプリ** | ブラウザからイベント・申込を閲覧・登録・更新・アーカイブ表示。個別チャンネル 3 択とカレンダー同期に対応。 | [Webアプリ詳細設計](design/WEBAPP_DESIGN.md) |
 | **外部取込 API** | 監視エージェントからイベント・申込を一括取込。認証・ドライラン・重複判定・直列化・登録ポリシーに対応。 | [API 仕様](API_SPEC.md#2-外部取込-api-upserteventapplications) / [API・登録フロー設計](design/API_DESIGN.md) |
 | **定期通知バッチ** | 通常締切・翌日先着・リセール・入金締切のリマインド、未登録カレンダー同期、翌日予定通知を定期実行。 | [定期バッチ詳細設計](design/BATCH_DESIGN.md) |
-| **手動メンテナンス** | 既存のカレンダー予定タイトルへシステム登録サフィックスを一括追記。 | [定期バッチ詳細設計](design/BATCH_DESIGN.md#5-google-カレンダー登録翌日予定通知メンテナンス仕様) |
 
 ---
 
