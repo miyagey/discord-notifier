@@ -2,9 +2,10 @@
 
 本ドキュメントは、`discord-notifier` システムのレイヤー構造、モジュール依存関係、設計原則、および共通の制約対策に関する**正本**です。
 
-> 📖 **共通データ仕様・Discord 通知仕様**: [docs/SYSTEM_SPEC.md](SYSTEM_SPEC.md)  
+> 📖 **共通データ仕様・用語集・Discord 通知仕様**: [docs/SYSTEM_SPEC.md](SYSTEM_SPEC.md)  
 > 🔌 **API インターフェース仕様**: [docs/API_SPEC.md](API_SPEC.md)  
 > ⚙️ **機能別詳細設計**: [API・登録フロー](design/API_DESIGN.md) / [定期バッチ・メンテナンス](design/BATCH_DESIGN.md) / [Webアプリ画面](design/WEBAPP_DESIGN.md)  
+> 📝 **記述方針・Mermaid 基準**: [docs/DOCUMENTATION_GUIDE.md](DOCUMENTATION_GUIDE.md)  
 > 🛠️ **セットアップ・コマンド・CI/CD**: [README.md](../README.md)
 
 ---
@@ -22,7 +23,7 @@ flowchart TD
     end
 
     subgraph ApplicationLayer ["2. application/ (ユースケース・取込制御)"]
-        ImportService["ImportService<br><br>認証 / 検証 / ポリシー分岐 / 排他制御"]
+        ImportService["ImportService<br>(ImportService.js)<br>認証 / 検証 / ポリシー分岐 / 排他制御"]
         EventReg["EventRegistrationService<br>(EventRegistrationService.js)<br>登録・更新同期 / 警告集約"]
     end
 
@@ -142,7 +143,7 @@ flowchart TD
 `DiscordClient.sendEmbedsNotification` は Embed 配列を 10 件ずつのチャンクに分割して順次送信し（チャンク間 500ms 待機）、2 チャンク目以降の見出しには `(続き)` を付与します。
 
 ### 3.3 リマインド通知の設定駆動設計
-`DiscordFormatter.REMIND_CONFIGS`（getter）で 4 種別（`APPLY` / `FIRST_COME` / `RESALE` / `PAYMENT`）の送信先 Webhook・見出し・色・0 件時挙動・フッター有無・時間ラベル・時間抽出関数を集中管理し、`DiscordClient.sendRemindNotification` が一元送信します。
+`DiscordFormatter.REMIND_CONFIGS`（getter）でリマインド種別ごとの送信先・文面・色・0 件時挙動・フッター・時間抽出を集中管理し、`DiscordClient.sendRemindNotification` が一元送信します。種別ごとの詳細は [docs/design/BATCH_DESIGN.md](design/BATCH_DESIGN.md) を参照してください。
 
 ### 3.4 Cloudflare WAF (40333) 対策とプロキシ構成
 - GAS (`UrlFetchApp`) は `User-Agent` が `Google-Apps-Script` に固定されるため、Discord Bot REST API が Cloudflare WAF により `40333` で遮断されることがあります。

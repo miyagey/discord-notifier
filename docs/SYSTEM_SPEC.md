@@ -1,166 +1,200 @@
 # システム構造 & データ仕様書 (`docs/SYSTEM_SPEC.md`)
 
-本ドキュメントは、`discord-notifier` システムの全体データフロー、データエンティティ（スプレッドシート / DTO / 数式）、および全機能共通の Discord 通知仕様の**正本**です。機能別仕様・詳細設計は以下の各正本を参照してください。
+本ドキュメントは、本システムの全体データフロー、用語集、データエンティティ、および共通 Discord 通知仕様の正本です。
 
-> 🔌 **API インターフェース仕様（外部取込 API / Webアプリ RPC）**: [docs/API_SPEC.md](API_SPEC.md)  
-> ⚙️ **機能別詳細設計**: [API・登録フロー](design/API_DESIGN.md) / [定期バッチ・メンテナンス](design/BATCH_DESIGN.md) / [Webアプリ画面](design/WEBAPP_DESIGN.md)  
-> 🏗️ **レイヤー構造・設計原則・エラー処理**: [docs/ARCHITECTURE.md](ARCHITECTURE.md)  
-> 🛠️ **セットアップ・コマンド・CI/CD**: [README.md](../README.md)  
-> 💡 **旧 Google フォーム連携**: 廃止済み（過去仕様・コードは [Release: legacy-form-final](https://github.com/miyagey/discord-notifier/releases/tag/legacy-form-final) を参照）
+- **API 入出力契約**: [API インターフェース仕様書](API_SPEC.md)
+- **機能別詳細設計**: [API・登録フロー](design/API_DESIGN.md) / [定期バッチ・メンテナンス](design/BATCH_DESIGN.md) / [Webアプリ画面](design/WEBAPP_DESIGN.md)
+- **レイヤー構造・設計原則**: [システムアーキテクチャ](ARCHITECTURE.md)
+- **開発環境・CI/CD**: [README](../README.md)
+- **記述ルール**: [ドキュメント運用ガイド](DOCUMENTATION_GUIDE.md)
+- **旧 Google フォーム連携**: 廃止済み（過去資産は [Release: legacy-form-final](https://github.com/miyagey/discord-notifier/releases/tag/legacy-form-final)）
 
 ---
 
 ## 1. システム全体データフロー
 
-本システムは **Webアプリ**（ブラウザ操作）、**外部監視エージェント**（HTTP POST 取込）、および **定期通知バッチ**（時間主導型トリガー）を入口としています。
+本システムは、Webアプリ、外部監視エージェント、定期実行トリガーの 3 つを入口とします。
 
 ```mermaid
 flowchart TB
     subgraph InputLayer ["1. 入力 / トリガー層"]
-        User["👤 ユーザー (ブラウザ)"]
+        User["👤 利用者 (ブラウザ)"]
         Agent["🤖 外部監視エージェント"]
-        Trigger["⏰ 時間主導型トリガー (GAS)"]
+        Trigger["⏰ 定期実行トリガー"]
     end
 
     subgraph ProcessLayer ["2. アプリケーション処理層"]
-        WebApp["🌐 Web アプリケーション<br>閲覧 / 登録 / 更新 / 外部取込受付"]
+        WebApp["🌐 Web アプリケーション<br>閲覧 / 登録 / 更新 / 取込受付"]
         Batch["⚙️ 定期実行バッチ<br>締切抽出 / カレンダー同期 / 予定通知"]
     end
 
     subgraph ResourceLayer ["3. データストア・外部連携層"]
-        GSheet["📊 Google スプレッドシート<br>イベントマスター / 申し込み管理"]
-        GCal["📅 Google カレンダー<br>イベント予定の同期・取得"]
-        Discord["💬 Discord チャンネル<br>申込 / 入金 / 予定通知 / 個別ch"]
+        Store["📊 イベント・申込データストア"]
+        GCal["📅 Google カレンダー"]
+        Discord["💬 Discord 通知 / 個別チャンネル"]
     end
 
     User -->|"閲覧 / 登録 / 更新"| WebApp
     Agent -->|"一括取込 (HTTP POST)"| WebApp
-    Trigger -->|"定期スケジュール起動"| Batch
+    Trigger -->|"定期起動"| Batch
 
-    WebApp <-->|"データの取得・更新"| GSheet
-    WebApp -->|"予定作成・更新同期"| GCal
-    WebApp -->|"チャンネル3択処理 & 即時通知"| Discord
+    WebApp <-->|"取得 / 保存"| Store
+    WebApp -->|"予定作成 / 同期"| GCal
+    WebApp -->|"チャンネル処理 / 即時通知"| Discord
 
-    Batch -->|"締切・未同期データの参照"| GSheet
-    Batch <-->|"イベント同期・明日の予定取得"| GCal
-    Batch -->|"リマインド・予定通知"| Discord
+    Batch -->|"締切 / 未同期データ参照"| Store
+    Batch <-->|"予定同期 / 翌日予定取得"| GCal
+    Batch -->|"リマインド / 予定通知"| Discord
 ```
 
 ---
 
-## 2. データエンティティ定義（スプレッドシート）
+## 2. 用語集
 
-スプレッドシートはデータストアとして機能し、データアクセス層（`EventRepository.js`、`ApplicationRepository.js`）が列構造を隠蔽して DTO を返却します。列インデックス（0 始まり）は各ファイル内の `MASTER_COL` / `APPLY_COL` に閉じ込められています。
+本リポジトリの仕様書・設計書は、以下の用語で統一します。
 
-### 2.1 イベントエンティティ (`EventDto`)
-「イベントマスター」シートで管理されるイベント基本情報です。
+| 用語 | 定義 |
+| :--- | :--- |
+| **イベント** | 開催日・会場・概要を持つ公演や催事の単位。ID は `EV-xxx`。 |
+| **既存イベント** | データストアに登録済みのイベント。 |
+| **新規イベント** | データストアに未登録のイベント。 |
+| **申込** | イベントに紐付くチケット応募・購入スケジュール 1 件。ID は `AP-xxx`。 |
+| **受付** | 申込の種別・段階（例: 会員先行、一般先着、公式リセール）。 |
+| **通常申込** | 受付名に「先着」「リセール」を含まない申込。 |
+| **一般販売（先着）** | 受付名に「先着」を含む申込。 |
+| **公式リセール** | 受付名に「リセール」を含む申込。 |
+| **候補** | 自動確定できず、確認・承認が必要となった既存イベントまたは新規イベント。 |
+| **共有元** | 新規イベントで個別チャンネルを共有する際に参照する既存イベント。 |
+| **ブランド** | イベントの分類表記（例: `学マス`, `デレ`, `シャニ`）。 |
+| **当落** | 抽選結果の発表（当落発表日時）。 |
+| **入金** | 当選チケットの支払手続き（入金締切日時）。 |
+| **リマインド** | 定期バッチが締切・開始・予定を Discord へ通知すること。 |
+| **アーカイブ** | 終了・締切から 90 日以上経過し、通常一覧から分離した過去データ。 |
+| **重複** | 同一リクエスト内または既存データと一致し、新規追加しない申込。 |
+| **更新候補** | 既存申込や同一リクエスト内の申込と一部内容が異なり、自動追加せず確認対象とした申込。 |
+| **ドライラン** | データを一切変更せず、認証・検証・判定結果のみ返す試行実行。 |
+| **親イベント** | 申込が紐付くイベント。 |
+| **全体通知** | 締切リマインドや予定通知など、固定チャンネルへ送る周知通知。 |
+| **個別チャンネル** | イベント単位に作成または共有する Discord テキストチャンネル。 |
+| **システム登録** | 本システムから Google カレンダーへ登録した予定タイトルの末尾に付与する目印（`(システム登録)`）。 |
 
-| 項目名 (DTO プロパティ) | 表示列名 | データ型 | 説明・仕様 |
+---
+
+## 3. データエンティティ定義
+
+データストアの列構造や数式の実装詳細は、末尾の [実装との対応](#6-実装との対応) に集約します。
+
+### 3.1 イベント (`EventDto`)
+
+イベントの基本情報を表すエンティティです。
+
+| 項目名 | DTO プロパティ | データ型 | 説明・制約 |
 | :--- | :--- | :--- | :--- |
-| `id` | イベントID | 文字列 | `EV-001`, `EV-002` ... 形式で自動採番 |
-| `brand` | ブランド名 | 文字列 | ブランド表記（例: `学マス`, `デレ`, `シャニ`） |
-| `eventName` | イベント名 | 文字列 | イベントの正式名称（※外部取込 API 入力のキーは `name`） |
-| `startDate` | 開始日 | 日付 | 開催開始日 (`yyyy-MM-dd`) |
-| `endDate` | 終了日 | 日付 | 開催終了日 (`yyyy-MM-dd`)。単日の場合は開始日と同日 |
-| `location` | 会場 | 文字列 | 開催場所・会場名 |
-| `description` | イベント概要 | 文字列 | 補足説明・メモ（※外部取込 API 入力のキーは `summary`） |
-| `calendarEventId` | カレンダー登録ID | 文字列 | Google カレンダー同期時の Event ID |
-| `status` | ステータス | 文字列 | 計算ステータス (`開催前` / `開催期間` / `開催終了`) |
-| `discordChannelId` | Discord チャンネルID | 文字列 | Discord チャンネルID（新規作成または既存イベントから共有） |
+| イベント ID | `id` | 文字列 | `EV-001`, `EV-002` ... の形式で自動採番 |
+| ブランド | `brand` | 文字列 | ブランド表記（例: `学マス`, `デレ`, `シャニ`） |
+| イベント名 | `eventName` | 文字列 | イベントの正式名称（外部取込 API 入力では `name`） |
+| 開始日 | `startDate` | 日付 | `yyyy-MM-dd` 形式 |
+| 終了日 | `endDate` | 日付 | `yyyy-MM-dd` 形式。単日開催時は開始日と同日 |
+| 会場 | `location` | 文字列 | 開催場所・会場名 |
+| 概要 | `description` | 文字列 | 補足説明・URL 等（外部取込 API 入力では `summary`） |
+| カレンダー予定 ID | `calendarEventId` | 文字列 | Google カレンダー連携時の予定 ID |
+| 開催ステータス | `status` | 文字列 | `開催前` / `開催期間` / `開催終了`（未設定時は `未設定`） |
+| 個別チャンネル ID | `discordChannelId` | 文字列 | 新規作成または共有元から引き継いだ Discord チャンネル ID |
 
-#### ステータス自動計算ルール (数式)
-```excel
-=IFS(
-  ISBLANK(D2), "未設定",
-  TODAY() < INT(D2), "開催前",
-  TODAY() <= INT(IF(ISBLANK(E2), D2, E2)), "開催期間",
-  TRUE, "開催終了"
-)
-```
+#### 開催ステータス判定ルール
 
----
+| 優先順 | 条件 | ステータス |
+| :---: | :--- | :--- |
+| 1 | 開始日が未設定（データストア上） | `未設定` |
+| 2 | 当日 < 開始日 | `開催前` |
+| 3 | 開始日 <= 当日 <= 終了日（未設定時は開始日） | `開催期間` |
+| 4 | 上記以外 | `開催終了` |
 
-### 2.2 申し込みエンティティ (`ApplicationDto`)
-「申し込み管理」シートで管理されるチケット申し込み・抽選・入金スケジュールです。
+### 3.2 申込 (`ApplicationDto`)
 
-| 項目名 (DTO プロパティ) | 表示列名 | データ型 | 説明・仕様 |
+チケット申込・当落・入金のスケジュールを表すエンティティです。
+
+| 項目名 | DTO プロパティ | データ型 | 説明・制約 |
 | :--- | :--- | :--- | :--- |
-| `id` | 申し込みID | 文字列 | `AP-001`, `AP-002` ... 形式で自動採番 |
-| `eventId` | イベントID | 文字列 | 紐付く「イベントマスター」の `id` (`EV-xxx`) |
-| `brand` | ブランド名 | 文字列 | 表示用ブランド名（親イベントと同期） |
-| `eventName` | イベント名 | 文字列 | 表示用イベント名（親イベントと同期） |
-| `applyName` | 受付名/区分 | 文字列 | 受付区分（例: `アソビストア限定先行`, `一般先着`, `公式リセール`） |
-| `startDatetime` | 申込開始日時 | 日時 | `yyyy-MM-dd HH:mm` |
-| `endDatetime` | 申込締切日時 | 日時 | `yyyy-MM-dd HH:mm` |
-| `method` | 申込方法 | 文字列 | チケット申込 URL または応募手順などのテキスト |
-| `resultDatetime` | 当落発表日時 | 日時 | `yyyy-MM-dd HH:mm` |
-| `payEndDatetime` | 入金締切日時 | 日時 | `yyyy-MM-dd HH:mm` |
-| `status` | ステータス | 文字列 | 計算ステータス（`開始前` / `受付期間` / `当落待ち` / `入金期間` / `期間終了`） |
-| `parentEvent` | 親イベント情報 | オブジェクト | 紐付くイベントの日程・会場・ステータスのオブジェクト |
+| 申込 ID | `id` | 文字列 | `AP-001`, `AP-002` ... の形式で自動採番 |
+| イベント ID | `eventId` | 文字列 | 紐付く親イベントの `id`（`EV-xxx`） |
+| ブランド | `brand` | 文字列 | 表示用ブランド（親イベントと同期） |
+| イベント名 | `eventName` | 文字列 | 表示用イベント名（親イベントと同期） |
+| 受付名 | `applyName` | 文字列 | 受付区分（例: `アソビストア限定先行`, `一般先着`, `公式リセール`） |
+| 申込開始日時 | `startDatetime` | 日時 | `yyyy-MM-dd HH:mm` 形式 |
+| 申込締切日時 | `endDatetime` | 日時 | `yyyy-MM-dd HH:mm` 形式 |
+| 申込方法 | `method` | 文字列 | URL または応募手順テキスト |
+| 当落発表日時 | `resultDatetime` | 日時 | `yyyy-MM-dd HH:mm` 形式 |
+| 入金締切日時 | `payEndDatetime` | 日時 | `yyyy-MM-dd HH:mm` 形式 |
+| 申込ステータス | `status` | 文字列 | `開始前` / `受付期間` / `当落待ち` / `入金期間` / `期間終了` |
+| 親イベント情報 | `parentEvent` | オブジェクト | 親イベントの日程・会場・開催ステータス |
 
-#### ステータス自動計算ルール (数式)
-```excel
-=IFS(
-  AND(NOT(ISBLANK(F2)), NOW() < F2), "開始前",
-  AND(NOT(ISBLANK(G2)), NOW() <= G2), "受付期間",
-  AND(NOT(ISBLANK(I2)), NOW() < I2), "抽選終了・当落確認前",
-  AND(NOT(ISBLANK(J2)), NOW() <= J2), "当落確認・入金期間",
-  TRUE, "期間終了"
-)
-```
+#### 申込ステータス判定ルール
 
----
-
-## 3. Webアプリ & 外部取込 API 仕様（概要）
-
-- **Webアプリ (`doGet` / `src/interface/index.html`)**: GAS の `HtmlService` を用いた単一ファイル構成の SPA です。イベント・申込の閲覧／登録／更新／90 日アーカイブ分離、新規イベント登録時の Discord チャンネル 3 択（新規作成 / 作成しない / 既存と共有）、編集時のカレンダー自動同期に対応します。
-- **外部取込 API (`doPost` / `src/application/ImportService.js`)**: 外部監視エージェントから JSON でイベント・申込を一括登録する HTTP POST エンドポイントです（クエリパラメータ `token` 認証、`dryRun`、重複判定、`LockService` 排他制御、`options.newEventPolicy` / `options.discordChannel` 対応）。
-
-詳細仕様・設計は以下を参照してください（旧 §3.1〜§3.4 の移設先）：
-
-| 旧節 | 内容 | 移設先 |
-| :--- | :--- | :--- |
-| §3.1 / §3.3 | 画面構成・表示仕様・アーカイブ分離・フォーム連携・`doGet` 初期注入・単一ファイル構成の制約 | [docs/design/WEBAPP_DESIGN.md](design/WEBAPP_DESIGN.md) |
-| §3.2 | サーバー側 RPC API（`doGet` / `doPost` / `getAppData` / `createEvent` / `updateEvent` / `createApplication` / `updateApplication`） | [docs/API_SPEC.md](API_SPEC.md#3-webアプリ-rpc-api-srcinterfacewebappjs) |
-| §3.4（契約・制約） | 外部取込 API `upsertEventApplications` の認証・リクエスト／レスポンス JSON・`options`・`result` 一覧・`dryRun` | [docs/API_SPEC.md](API_SPEC.md#2-外部取込-api-upserteventapplications) |
-| §3.4（内部設計） | 登録フロー（`EventRegistrationService`）・重複判定（`EventMatching.js`）・部分成功／`warnings`・排他制御／採番／数式インジェクション対策 | [docs/design/API_DESIGN.md](design/API_DESIGN.md) |
+| 優先順 | 条件 | ドメイン上のステータス | データストア数式上の表記 |
+| :---: | :--- | :--- | :--- |
+| 1 | 申込開始日時あり かつ 現在 < 申込開始日時 | `開始前` | `開始前` |
+| 2 | 申込締切日時あり かつ 現在 <= 申込締切日時 | `受付期間` | `受付期間` |
+| 3 | 当落発表日時あり かつ 現在 < 当落発表日時 | `当落待ち` | `抽選終了・当落確認前` |
+| 4 | 入金締切日時あり かつ 現在 <= 入金締切日時 | `入金期間` | `当落確認・入金期間` |
+| 5 | 上記以外 | `期間終了` | `期間終了` |
 
 ---
 
-## 4. 定期通知バッチ & トリガー仕様（概要）
+## 4. 機能構成の概要
 
-GAS エディタの「トリガー」（時間主導型）から、`src/interface/NotificationBatch.js` の 4 関数（`remindEndDate` / `remindPaymentEndDate` / `registerEventsToCalendar` / `notifyTomorrowEvents`）を定期実行します。既存カレンダー予定のタイトル移行用として手動スクリプト `migrateCalendarEventTitles`（`src/shared/Maintenance.js`）を備えます。
+本システムは、Webアプリ、外部取込 API、定期通知バッチ、手動メンテナンスの 4 機能で構成します。
 
-詳細仕様・設計は以下を参照してください（旧 §4.1〜§4.2 の移設先）：
-
-| 旧節 | 内容 | 移設先 |
+| 機能 | 概要 | 正本ドキュメント |
 | :--- | :--- | :--- |
-| §4.1 | バッチジョブ / トリガー一覧・`DomainRules.js` 抽出条件・0 件時挙動・`REMIND_CONFIGS` 文面対応 | [docs/design/BATCH_DESIGN.md](design/BATCH_DESIGN.md) |
-| §4.2 | Google カレンダー登録タイトル形式 `(システム登録)`・メンテナンススクリプト `migrateCalendarEventTitles` | [docs/design/BATCH_DESIGN.md](design/BATCH_DESIGN.md#5-google-カレンダー登録翌日予定通知メンテナンス仕様) |
+| **Webアプリ** | ブラウザからイベント・申込を閲覧・登録・更新・アーカイブ表示。個別チャンネル 3 択とカレンダー同期に対応。 | [Webアプリ詳細設計](design/WEBAPP_DESIGN.md) / [API 仕様](API_SPEC.md#3-webアプリ-rpc-api) |
+| **外部取込 API** | 監視エージェントからイベント・申込を一括取込。認証・ドライラン・重複判定・直列化・登録ポリシーに対応。 | [API 仕様](API_SPEC.md#2-外部取込-api-upserteventapplications) / [API・登録フロー設計](design/API_DESIGN.md) |
+| **定期通知バッチ** | 通常締切・翌日先着・リセール・入金締切のリマインド、未登録カレンダー同期、翌日予定通知を定期実行。 | [定期バッチ詳細設計](design/BATCH_DESIGN.md) |
+| **手動メンテナンス** | 既存のカレンダー予定タイトルへシステム登録サフィックスを一括追記。 | [定期バッチ詳細設計](design/BATCH_DESIGN.md#5-google-カレンダー登録翌日予定通知メンテナンス仕様) |
 
 ---
 
 ## 5. Discord 通知仕様
 
-### 5.1 チャンネル別の通知送信・フッター要件
+### 5.1 通知先別の送信トリガー・フッター要件
 
-| チャンネル / Webhook | 送信トリガー | フッター有無 | 備考 |
-| :--- | :--- | :--- | :--- |
-| `WEBHOOK_APPLY` | 申込締切リマインド（通常） | **あり** (Webアプリ URL 案内) | 対象 0 件時も案内通知 |
-| `WEBHOOK_APPLY` | 翌日先着リマインド / リセールリマインド | **なし** | 該当がある場合のみ送信 |
-| `WEBHOOK_APPLY` | Webアプリ・外部取込 API からの新規申込登録 | **なし** | 即時通知（`notify: false` 時はスキップ） |
-| `WEBHOOK_PAYMENT` | 本日入金締切リマインド | **なし** | **対象 0 件時は送信せずスキップ** |
-| `WEBHOOK_CALENDAR` | Google カレンダー同期完了通知 | **なし** | バッチ / Webアプリ / 外部取込 API 共通 |
-| `WEBHOOK_CALENDAR` | 明日の予定一覧通知 | **なし** | 予定サマリー |
+| 通知先区分 | 送信トリガー | フッター | 対象 0 件時の挙動 |
+| :--- | :--- | :---: | :--- |
+| **申込通知先** | 申込締切リマインド（通常申込） | あり（Webアプリ URL 案内） | 案内通知を送信 |
+| **申込通知先** | 翌日先着リマインド / 公式リセールリマインド | なし | 送信スキップ |
+| **申込通知先** | 新規申込の即時通知（Webアプリ / 外部取込） | なし | —（`notify: false` 時はスキップ） |
+| **入金通知先** | 本日入金締切リマインド | なし | 送信スキップ |
+| **カレンダー通知先** | カレンダー同期完了通知（バッチ / Webアプリ / 外部取込） | なし | 送信スキップ |
+| **カレンダー通知先** | 明日の予定一覧通知 | なし | 予定なし案内を送信 |
 
 ### 5.2 Embed 通知カード仕様
 
-全通知（申込リマインド・新規申込登録・カレンダー新規登録・明日の予定一覧）は Discord Embed カード形式で送信されます（対象 0 件時のテキスト案内を除く）。
+全通知は Discord Embed カード形式で送信します（対象 0 件時のテキスト案内を除く）。
 
-- **申込系 Embed (`DiscordFormatter.formatRemindEmbed`)**:
-  - **タイトル**: `📅 【ブランド】イベント名`（申込方法が単一行 URL の場合は `embed.url` に設定されタイトル自体がリンク化）
-  - **フィールド**: `受付区分`、時間項目（`締切時刻` / `開始日時` / `締切日時` / `入金締切`、または新規登録時は `申込締切`・`入金締切`）、`申込方法`（単一行 URL 時は `[チケットページを開く](<URL>)`）
-- **カレンダー・予定系 Embed (`DiscordFormatter.formatCalendarEventEmbed`)**:
-  - **タイトル**: `📅 【ブランド】イベント名`
-  - **フィールド**: `期間`（日付範囲または時間帯）、`会場`、`概要`（Google カレンダーの HTML タグを自動除去・整形）
-  - **URL・OGP 画像展開**: `概要`（`description`）内に URL が含まれる場合、最初の URL を `embed.url` に設定してタイトルをリンク化し、遷移先ページの `og:image`（または `twitter:image`）を取得できた場合は `embed.image` にバナー展開します。
+| カード種別 | タイトル | 主なフィールド | リンク・画像展開 |
+| :--- | :--- | :--- | :--- |
+| **申込系カード** | `📅 【ブランド】イベント名` | `受付区分`、時間項目（リマインド時は `締切時刻` / `開始日時` / `締切日時` / `入金締切`、新規登録時は `申込締切`・`入金締切`）、`申込方法`（最大 1024 文字） | 申込方法が単一行 URL の場合、カード自体をリンク化し、本文は `[チケットページを開く](<URL>)` と表示 |
+| **カレンダー・予定系カード** | `📅 【ブランド】イベント名` | `期間`（日付範囲または時間帯）、`会場`、`概要`（HTML タグを自動除去） | 概要内の最初の URL をカードリンクに設定。遷移先の `og:image`（または `twitter:image`）取得時はバナー画像を表示 |
+
+---
+
+## 6. 実装との対応
+
+| ドメイン概念 | 実装ファイル / 定義 | 備考 |
+| :--- | :--- | :--- |
+| イベントデータストア | `src/infrastructure/EventRepository.js`（シート名: イベントマスター） | 列定数 `MASTER_COL` はファイル内に閉蔽 |
+| 申込データストア | `src/infrastructure/ApplicationRepository.js`（シート名: 申し込み管理） | 列定数 `APPLY_COL` はファイル内に閉蔽 |
+| DTO 型定義 | `src/shared/Types.js` | `EventDto`, `ApplicationDto` 等 |
+| ステータス計算（アプリ側） | `src/domain/DomainRules.js` | `calculateEventStatus`, `calculateApplicationStatus` |
+| ステータス数式（イベント） | `src/infrastructure/EventRepository.js` | `=IFS(ISBLANK(D2), "未設定", TODAY() < INT(D2), "開催前", TODAY() <= INT(IF(ISBLANK(E2), D2, E2)), "開催期間", TRUE, "開催終了")` |
+| ステータス数式（申込） | `src/infrastructure/ApplicationRepository.js` | `=IFS(AND(NOT(ISBLANK(F2)), NOW() < F2), "開始前", AND(NOT(ISBLANK(G2)), NOW() <= G2), "受付期間", AND(NOT(ISBLANK(I2)), NOW() < I2), "抽選終了・当落確認前", AND(NOT(ISBLANK(J2)), NOW() <= J2), "当落確認・入金期間", TRUE, "期間終了")` |
+| イベントシート列対応 | `MASTER_COL`（0 始まり） | A:イベントID / B:ブランド名 / C:イベント名 / D:開始日 / E:終了日 / F:会場 / G:イベント概要 / H:カレンダー登録ID / I:ステータス(数式) / J:Discord チャンネルID |
+| 申込シート列対応 | `APPLY_COL`（0 始まり） | A:申し込みID / B:イベントID / C:ブランド名 / D:イベント名 / E:受付区分/申し込み名称 / F:申込開始日時 / G:申込締切日時 / H:申込方法 / I:当落発表日時 / J:入金締切日時 / K:ステータス(数式) |
+| 通知カード整形 | `src/infrastructure/DiscordFormatter.js` | `formatRemindEmbed`, `formatCalendarEventEmbed` |
+| 申込通知先 | `WEBHOOK_APPLY` | `src/shared/Config.js`（Script Properties / ローカル設定） |
+| 入金通知先 | `WEBHOOK_PAYMENT` | `src/shared/Config.js` |
+| カレンダー通知先 | `WEBHOOK_CALENDAR` | `src/shared/Config.js` |
+| Webアプリ入口・画面 | `src/interface/WebApp.js`, `src/interface/index.html` | `HtmlService` 利用の単一ファイル構成 |
+| 外部取込制御 | `src/application/ImportService.js` | `LockService` による直列化 |
+| 定期通知バッチ | `src/interface/NotificationBatch.js` | 時間主導型トリガー 4 関数 |
+| 手動メンテナンス | `src/shared/Maintenance.js` | `migrateCalendarEventTitles` |
