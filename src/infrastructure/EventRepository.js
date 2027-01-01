@@ -21,8 +21,8 @@ const EventRepository = {
 
   /**
    * イベントマスターシートからWebアプリ用のイベント一覧オブジェクト配列を生成
-   * @param {GoogleAppsScript.Spreadsheet.Sheet} masterSheet 
-   * @returns {Array<Object>}
+   * @param {GoogleAppsScript.Spreadsheet.Sheet} [masterSheet]
+   * @returns {EventDto[]}
    */
   fetchEvents(masterSheet) {
     const sheet = masterSheet || this.getMasterSheet();
@@ -106,7 +106,7 @@ const EventRepository = {
    * @param {number} rowIndex - 1始まりの行番号
    * @param {string} calId - カレンダーイベントID
    */
-  updateMasterCalendarId(rowIndex, calId) {
+  updateCalendarEventIdByRow(rowIndex, calId) {
     const masterSheet = this.getMasterSheet();
     if (masterSheet && rowIndex > 1) {
       masterSheet.getRange(rowIndex, MASTER_COL.CAL_ID + 1).setValue(calId);
@@ -120,19 +120,7 @@ const EventRepository = {
    * @returns {boolean} 更新に成功した場合は true
    */
   updateCalendarEventId(eventId, calId) {
-    if (!eventId || !calId) return false;
-    const sheet = this.getMasterSheet();
-    if (!sheet) return false;
-
-    const values = sheet.getDataRange().getValues();
-    for (let i = 1; i < values.length; i++) {
-      if (String(values[i][MASTER_COL.ID]).trim() === String(eventId).trim()) {
-        sheet.getRange(i + 1, MASTER_COL.CAL_ID + 1).setValue(calId);
-        Logger.log(`イベント ${eventId} にカレンダーID (${calId}) を書き戻しました。`);
-        return true;
-      }
-    }
-    return false;
+    return this.updateFieldByEventId(eventId, MASTER_COL.CAL_ID, calId, 'カレンダーID');
   },
 
   /**
@@ -142,19 +130,30 @@ const EventRepository = {
    * @returns {boolean} 更新に成功した場合は true
    */
   updateDiscordChannelId(eventId, discordChannelId) {
-    if (!eventId || !discordChannelId) return false;
-    const sheet = this.getMasterSheet();
-    if (!sheet) return false;
+    return this.updateFieldByEventId(eventId, MASTER_COL.DISCORD_CHANNEL_ID, discordChannelId, 'Discord チャンネルID');
+  },
 
-    const values = sheet.getDataRange().getValues();
+  /**
+   * イベントIDからブランド名・イベント名を検索して返す（他リポジトリ向けカプセル化参照）
+   * @param {string} eventId - イベントID (EV-xxx)
+   * @returns {{ brand: string, eventName: string }|null}
+   */
+  findEventBrandAndName(eventId) {
+    if (!eventId) return null;
+    const masterSheet = this.getMasterSheet();
+    if (!masterSheet) return null;
+
+    const targetId = String(eventId);
+    const values = masterSheet.getDataRange().getValues();
     for (let i = 1; i < values.length; i++) {
-      if (String(values[i][MASTER_COL.ID]).trim() === String(eventId).trim()) {
-        sheet.getRange(i + 1, MASTER_COL.DISCORD_CHANNEL_ID + 1).setValue(discordChannelId);
-        Logger.log(`イベント ${eventId} に Discord チャンネルID (${discordChannelId}) を書き戻しました。`);
-        return true;
+      if (String(values[i][MASTER_COL.ID]) === targetId) {
+        return {
+          brand: String(values[i][MASTER_COL.BRAND] || ''),
+          eventName: String(values[i][MASTER_COL.EVENT_NAME] || '')
+        };
       }
     }
-    return false;
+    return null;
   },
 
   /**
@@ -234,18 +233,33 @@ const EventRepository = {
     masterSheet.getRange(targetRow, MASTER_COL.SUMMARY + 1).setValue(description);
 
     // 申し込み管理シート側のブランド・イベント名も同期更新
-    const applySheet = ApplicationRepository.getApplySheet();
-    if (applySheet) {
-      const applyValues = applySheet.getDataRange().getValues();
-      for (let j = 1; j < applyValues.length; j++) {
-        if (String(applyValues[j][APPLY_COL.EVENT_ID]) === String(data.id)) {
-          applySheet.getRange(j + 1, APPLY_COL.BRAND + 1).setValue(data.brand || '');
-          applySheet.getRange(j + 1, APPLY_COL.EVENT_NAME + 1).setValue(data.eventName || '');
-        }
+    ApplicationRepository.syncParentEventInfo(data.id, data.brand || '', data.eventName || '');
+  },
+
+  /**
+   * イベントIDに一致する行の指定列を更新する（内部ヘルパー）
+   * @param {string} eventId - イベントID (EV-xxx)
+   * @param {number} colIndex - 0始まりの列インデックス
+   * @param {string} value - 書き込む値
+   * @param {string} fieldLabel - ログ表示用の項目名
+   * @returns {boolean} 更新に成功した場合は true
+   */
+  updateFieldByEventId(eventId, colIndex, value, fieldLabel) {
+    if (!eventId || !value) return false;
+    const sheet = this.getMasterSheet();
+    if (!sheet) return false;
+
+    const values = sheet.getDataRange().getValues();
+    const targetId = String(eventId).trim();
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][MASTER_COL.ID]).trim() === targetId) {
+        sheet.getRange(i + 1, colIndex + 1).setValue(value);
+        Logger.log(`イベント ${eventId} に ${fieldLabel} (${value}) を書き戻しました。`);
+        return true;
       }
     }
-  }
-,
+    return false;
+  },
 
   /**
    * 「イベントマスター」シートを取得

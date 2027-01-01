@@ -2,16 +2,16 @@
   "name": "discord-notifier",
   "version": "1.0.0",
   "description": "",
-  "main": "spreadsheet/interface/NotificationBatch.js",
+  "main": "src/interface/NotificationBatch.js",
   "scripts": {
-    "lint": "find spreadsheet -name '*.js' -print0 | xargs -0 -n1 node --check",
+    "lint": "find src -name '*.js' -print0 | xargs -0 -n1 node --check",
     "test": "vitest run",
     "test:watch": "vitest",
-    "push": "cd spreadsheet && clasp push",
-    "push:spreadsheet": "cd spreadsheet && clasp push",
-    "push:spreadsheet:force": "cd spreadsheet && clasp push -f",
-    "pull": "cd spreadsheet && clasp pull",
-    "pull:spreadsheet": "cd spreadsheet && clasp pull"
+    "push": "cd src && clasp push",
+    "push:src": "cd src && clasp push",
+    "push:src:force": "cd src && clasp push -f",
+    "pull": "cd src && clasp pull",
+    "pull:src": "cd src && clasp pull"
   },
   "keywords": [],
   "author": "",

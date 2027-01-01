@@ -512,72 +512,84 @@ const ImportService = {
     }
 
     apps.forEach((app, idx) => {
-      const prefix = `applications[${idx}]`;
-      if (!app || typeof app !== 'object' || Array.isArray(app)) {
-        errors.push(`${prefix} はオブジェクトである必要があります。`);
-        return;
-      }
+      this.validateApplicationItem(app, idx, errors);
+    });
+  },
 
-      if (typeof app.applyName !== 'string' || app.applyName.trim() === '') {
-        errors.push(`${prefix}.applyName は必須です。`);
-      } else if (app.applyName.trim().length > IMPORT_LIMITS.APPLY_NAME) {
-        errors.push(`${prefix}.applyName は ${IMPORT_LIMITS.APPLY_NAME} 文字以内である必要があります。`);
-      } else if (normalizeEventMatchText(app.applyName) === '') {
-        errors.push(`${prefix}.applyName に記号以外の有効な文字を含める必要があります。`);
-      }
+  /**
+   * 単一の申込入力オブジェクトを検証する
+   * @param {Object} app
+   * @param {number} idx
+   * @param {string[]} errors
+   */
+  validateApplicationItem(app, idx, errors) {
+    const prefix = `applications[${idx}]`;
+    if (!app || typeof app !== 'object' || Array.isArray(app)) {
+      errors.push(`${prefix} はオブジェクトである必要があります。`);
+      return;
+    }
 
-      const dtFields = ['startDatetime', 'endDatetime', 'resultDatetime', 'payEndDatetime'];
-      dtFields.forEach(field => {
-        const val = app[field];
-        if (val !== undefined && val !== null && val !== '') {
-          if (!isValidDatetimeString(val)) {
-            errors.push(`${prefix}.${field} は yyyy-MM-dd HH:mm 形式の有効な日時である必要があります。`);
-          }
-        }
-      });
+    if (typeof app.applyName !== 'string' || app.applyName.trim() === '') {
+      errors.push(`${prefix}.applyName は必須です。`);
+    } else if (app.applyName.trim().length > IMPORT_LIMITS.APPLY_NAME) {
+      errors.push(`${prefix}.applyName は ${IMPORT_LIMITS.APPLY_NAME} 文字以内である必要があります。`);
+    } else if (normalizeEventMatchText(app.applyName) === '') {
+      errors.push(`${prefix}.applyName に記号以外の有効な文字を含める必要があります。`);
+    }
 
-      if (isValidDatetimeString(app.startDatetime) && isValidDatetimeString(app.endDatetime)) {
-        if (app.startDatetime > app.endDatetime) {
-          errors.push(`${prefix}.endDatetime は startDatetime 以降である必要があります。`);
-        }
-      }
-      if (isValidDatetimeString(app.endDatetime) && isValidDatetimeString(app.resultDatetime)) {
-        if (app.endDatetime > app.resultDatetime) {
-          errors.push(`${prefix}.resultDatetime は endDatetime 以降である必要があります。`);
-        }
-      }
-      if (isValidDatetimeString(app.resultDatetime) && isValidDatetimeString(app.payEndDatetime)) {
-        if (app.resultDatetime > app.payEndDatetime) {
-          errors.push(`${prefix}.payEndDatetime は resultDatetime 以降である必要があります。`);
-        }
-      }
-      if (isValidDatetimeString(app.endDatetime) && isValidDatetimeString(app.payEndDatetime)) {
-        if (app.endDatetime > app.payEndDatetime) {
-          errors.push(`${prefix}.payEndDatetime は endDatetime 以降である必要があります。`);
-        }
-      }
-
-      if (app.method !== undefined && app.method !== null && app.method !== '') {
-        if (typeof app.method !== 'string') {
-          errors.push(`${prefix}.method は文字列である必要があります。`);
-        } else {
-          const normalizedMethod = app.method.replace(/\r\n?/g, '\n').trim();
-          if (normalizedMethod.length > IMPORT_LIMITS.METHOD) {
-            errors.push(`${prefix}.method は ${IMPORT_LIMITS.METHOD} 文字以内である必要があります。`);
-          } else if (hasDisallowedControlChars(app.method)) {
-            errors.push(`${prefix}.method に不正な制御文字が含まれています。`);
-          } else if (/\b(?:javascript|data|vbscript|file):/i.test(normalizedMethod)) {
-            errors.push(`${prefix}.method に許可されていないURLスキームが含まれています。`);
-          } else {
-            const urlMatches = normalizedMethod.match(/https?:\/\/[^\s]*/gi) || [];
-            const hasInvalidUrl = urlMatches.some(u => !isValidHttpUrl(u));
-            if (hasInvalidUrl) {
-              errors.push(`${prefix}.method 内の http(s) URL 形式が不正です。`);
-            }
-          }
+    const dtFields = ['startDatetime', 'endDatetime', 'resultDatetime', 'payEndDatetime'];
+    dtFields.forEach(field => {
+      const val = app[field];
+      if (val !== undefined && val !== null && val !== '') {
+        if (!isValidDatetimeString(val)) {
+          errors.push(`${prefix}.${field} は yyyy-MM-dd HH:mm 形式の有効な日時である必要があります。`);
         }
       }
     });
+
+    const orderedPairs = [
+      ['startDatetime', 'endDatetime'],
+      ['endDatetime', 'resultDatetime'],
+      ['resultDatetime', 'payEndDatetime'],
+      ['endDatetime', 'payEndDatetime']
+    ];
+    orderedPairs.forEach(([earlier, later]) => {
+      if (isValidDatetimeString(app[earlier]) && isValidDatetimeString(app[later]) && app[earlier] > app[later]) {
+        errors.push(`${prefix}.${later} は ${earlier} 以降である必要があります。`);
+      }
+    });
+
+    this.validateApplicationMethod(app.method, prefix, errors);
+  },
+
+  /**
+   * 申込方法 (method) の形式・安全性を検証する
+   * @param {*} method
+   * @param {string} prefix
+   * @param {string[]} errors
+   */
+  validateApplicationMethod(method, prefix, errors) {
+    if (method === undefined || method === null || method === '') return;
+
+    if (typeof method !== 'string') {
+      errors.push(`${prefix}.method は文字列である必要があります。`);
+      return;
+    }
+
+    const normalizedMethod = method.replace(/\r\n?/g, '\n').trim();
+    if (normalizedMethod.length > IMPORT_LIMITS.METHOD) {
+      errors.push(`${prefix}.method は ${IMPORT_LIMITS.METHOD} 文字以内である必要があります。`);
+    } else if (hasDisallowedControlChars(method)) {
+      errors.push(`${prefix}.method に不正な制御文字が含まれています。`);
+    } else if (/\b(?:javascript|data|vbscript|file):/i.test(normalizedMethod)) {
+      errors.push(`${prefix}.method に許可されていないURLスキームが含まれています。`);
+    } else {
+      const urlMatches = normalizedMethod.match(/https?:\/\/[^\s]*/gi) || [];
+      const hasInvalidUrl = urlMatches.some(u => !isValidHttpUrl(u));
+      if (hasInvalidUrl) {
+        errors.push(`${prefix}.method 内の http(s) URL 形式が不正です。`);
+      }
+    }
   },
 
   /**

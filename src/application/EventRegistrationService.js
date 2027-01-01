@@ -220,10 +220,10 @@ const EventRegistrationService = {
       if (calId) {
         const registeredEvent = { ...ev, calendarEventId: calId };
         try {
-          EventRepository.updateMasterCalendarId(ev.rowIndex, calId);
+          EventRepository.updateCalendarEventIdByRow(ev.rowIndex, calId);
         } catch (writeBackErr) {
           const label = ev.eventName || ev.id || `row:${ev.rowIndex}`;
-          logError('EventRegistrationService.syncUnregisteredCalendarEvents.updateMasterCalendarId', writeBackErr);
+          logError('EventRegistrationService.syncUnregisteredCalendarEvents.updateCalendarEventIdByRow', writeBackErr);
           warnings.push(`Google カレンダー予定 (${calId}) のシート書き戻しに失敗しました (${label}): ${writeBackErr.message}`);
         }
         registeredEvents.push(registeredEvent);

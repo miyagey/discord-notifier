@@ -191,7 +191,7 @@ function createImportContext(options = {}) {
 
   const ImportService = loadGasScripts(
     context,
-    ['application/EventRegistrationService.js', 'application/ImportApi.js', 'interface/WebApp.js'],
+    ['application/EventRegistrationService.js', 'application/ImportService.js', 'interface/WebApp.js'],
     'ImportService'
   );
 
