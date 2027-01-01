@@ -26,8 +26,8 @@ function createRegistrationContext(options = {}) {
       if (!target) throw new Error(`イベントID「${data.id}」が見つかりません。`);
       Object.assign(target, data);
     }),
-    updateMasterCalendarId: vi.fn((rowIndex, calId) => {
-      if (options.failUpdateMasterCalendarId && options.failUpdateMasterCalendarId === rowIndex) {
+    updateCalendarEventIdByRow: vi.fn((rowIndex, calId) => {
+      if (options.failUpdateCalendarEventIdByRow && options.failUpdateCalendarEventIdByRow === rowIndex) {
         throw new Error(`writeBack boom row ${rowIndex}`);
       }
       const target = eventsStore.find(e => e.rowIndex === rowIndex);
@@ -343,7 +343,7 @@ describe('EventRegistrationService 単体テスト', () => {
       expect(resEmpty).toEqual({ registeredCount: 0, registeredEvents: [], warnings: [] });
       expect(env.logs).toContain('新しく登録するカレンダーイベントはありませんでした。');
       expect(env.CalendarClient.createAllDayEvent).not.toHaveBeenCalled();
-      expect(env.EventRepository.updateMasterCalendarId).not.toHaveBeenCalled();
+      expect(env.EventRepository.updateCalendarEventIdByRow).not.toHaveBeenCalled();
       expect(env.DiscordClient.notifyNewCalendarEvent).not.toHaveBeenCalled();
 
       const resNull = env.EventRegistrationService.syncUnregisteredCalendarEvents(null);
@@ -362,7 +362,7 @@ describe('EventRegistrationService 単体テスト', () => {
         order.push(`create:${ev.id}`);
         return `cal-${ev.id}`;
       });
-      env.EventRepository.updateMasterCalendarId.mockImplementation((rowIndex, calId) => {
+      env.EventRepository.updateCalendarEventIdByRow.mockImplementation((rowIndex, calId) => {
         order.push(`writeBack:${rowIndex}:${calId}`);
       });
       env.DiscordClient.notifyNewCalendarEvent.mockImplementation((evs) => {
@@ -388,15 +388,15 @@ describe('EventRegistrationService 単体テスト', () => {
         { id: 'EV-001', rowIndex: 2, brand: '学マス', eventName: '公演1', startDate: '2027-05-01' },
         { id: 'EV-002', rowIndex: 3, brand: 'シャニ', eventName: '公演2', startDate: '2027-05-02' }
       ];
-      const env = createRegistrationContext({ events, failUpdateMasterCalendarId: 2 });
+      const env = createRegistrationContext({ events, failUpdateCalendarEventIdByRow: 2 });
 
       const res = env.EventRegistrationService.syncUnregisteredCalendarEvents(events);
 
       expect(res.registeredCount).toBe(2);
       expect(res.warnings).toHaveLength(1);
       expect(res.warnings[0]).toContain('シート書き戻しに失敗しました (公演1)');
-      expect(env.EventRepository.updateMasterCalendarId).toHaveBeenCalledWith(2, 'cal-EV-001');
-      expect(env.EventRepository.updateMasterCalendarId).toHaveBeenCalledWith(3, 'cal-EV-002');
+      expect(env.EventRepository.updateCalendarEventIdByRow).toHaveBeenCalledWith(2, 'cal-EV-001');
+      expect(env.EventRepository.updateCalendarEventIdByRow).toHaveBeenCalledWith(3, 'cal-EV-002');
       expect(env.DiscordClient.notifyNewCalendarEvent).toHaveBeenCalledTimes(1);
     });
 
@@ -410,7 +410,7 @@ describe('EventRegistrationService 単体テスト', () => {
 
       expect(res.registeredCount).toBe(0);
       expect(res.registeredEvents).toEqual([]);
-      expect(env.EventRepository.updateMasterCalendarId).not.toHaveBeenCalled();
+      expect(env.EventRepository.updateCalendarEventIdByRow).not.toHaveBeenCalled();
       expect(env.DiscordClient.notifyNewCalendarEvent).not.toHaveBeenCalled();
     });
   });

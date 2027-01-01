@@ -22,9 +22,9 @@ const ApplicationRepository = {
 
   /**
    * 申し込み管理シートからWebアプリ用の申し込み一覧オブジェクト配列を生成
-   * @param {GoogleAppsScript.Spreadsheet.Sheet} applySheet 
-   * @param {Array<Object>} events 
-   * @returns {Array<Object>}
+   * @param {GoogleAppsScript.Spreadsheet.Sheet} [applySheet]
+   * @param {EventDto[]} [events]
+   * @returns {ApplicationDto[]}
    */
   fetchApplications(applySheet, events) {
     const sheet = applySheet || this.getApplySheet();
@@ -88,22 +88,15 @@ const ApplicationRepository = {
    * @returns {ApplicationDto[]}
    */
   fetchDeadlineApplyItems(baseDate = new Date()) {
-    const applyData = this.getApplyData();
-    if (applyData.length <= 1) return [];
-
-    return applyData
-      .slice(1)
-      .map(row => this.extractApplyFilterItem(row))
-      .filter(item => isDeadlineRemindTarget(item, baseDate))
-      .map(item => ({
-        id: item.id,
-        eventId: item.eventId,
-        brand: item.brand,
-        eventName: item.eventName,
-        applyName: item.applyName,
-        endDatetime: formatDateJST(item.endDate, "yyyy-MM-dd HH:mm"),
-        method: item.method
-      }));
+    return this.fetchFilteredApplyItems(baseDate, isDeadlineRemindTarget, (item) => ({
+      id: item.id,
+      eventId: item.eventId,
+      brand: item.brand,
+      eventName: item.eventName,
+      applyName: item.applyName,
+      endDatetime: formatDateJST(item.endDate, "yyyy-MM-dd HH:mm"),
+      method: item.method
+    }));
   },
 
   /**
@@ -112,22 +105,15 @@ const ApplicationRepository = {
    * @returns {ApplicationDto[]}
    */
   fetchFirstComeApplyItems(baseDate = new Date()) {
-    const applyData = this.getApplyData();
-    if (applyData.length <= 1) return [];
-
-    return applyData
-      .slice(1)
-      .map(row => this.extractApplyFilterItem(row))
-      .filter(item => isFirstComeRemindTarget(item, baseDate))
-      .map(item => ({
-        id: item.id,
-        eventId: item.eventId,
-        brand: item.brand,
-        eventName: item.eventName,
-        applyName: item.applyName,
-        startDatetime: formatDateJST(item.startDate, "yyyy-MM-dd HH:mm"),
-        method: item.method
-      }));
+    return this.fetchFilteredApplyItems(baseDate, isFirstComeRemindTarget, (item) => ({
+      id: item.id,
+      eventId: item.eventId,
+      brand: item.brand,
+      eventName: item.eventName,
+      applyName: item.applyName,
+      startDatetime: formatDateJST(item.startDate, "yyyy-MM-dd HH:mm"),
+      method: item.method
+    }));
   },
 
   /**
@@ -136,22 +122,15 @@ const ApplicationRepository = {
    * @returns {ApplicationDto[]}
    */
   fetchResaleApplyItems(baseDate = new Date()) {
-    const applyData = this.getApplyData();
-    if (applyData.length <= 1) return [];
-
-    return applyData
-      .slice(1)
-      .map(row => this.extractApplyFilterItem(row))
-      .filter(item => isResaleRemindTarget(item, baseDate))
-      .map(item => ({
-        id: item.id,
-        eventId: item.eventId,
-        brand: item.brand,
-        eventName: item.eventName,
-        applyName: item.applyName,
-        endDatetime: formatDateJST(item.endDate, "yyyy-MM-dd HH:mm"),
-        method: item.method
-      }));
+    return this.fetchFilteredApplyItems(baseDate, isResaleRemindTarget, (item) => ({
+      id: item.id,
+      eventId: item.eventId,
+      brand: item.brand,
+      eventName: item.eventName,
+      applyName: item.applyName,
+      endDatetime: formatDateJST(item.endDate, "yyyy-MM-dd HH:mm"),
+      method: item.method
+    }));
   },
 
   /**
@@ -160,22 +139,15 @@ const ApplicationRepository = {
    * @returns {ApplicationDto[]}
    */
   fetchPaymentApplyItems(baseDate = new Date()) {
-    const applyData = this.getApplyData();
-    if (applyData.length <= 1) return [];
-
-    return applyData
-      .slice(1)
-      .map(row => this.extractApplyFilterItem(row))
-      .filter(item => isPaymentRemindTarget(item, baseDate))
-      .map(item => ({
-        id: item.id,
-        eventId: item.eventId,
-        brand: item.brand,
-        eventName: item.eventName,
-        applyName: item.applyName,
-        payEndDatetime: formatDateJST(item.payEndDate, "yyyy-MM-dd HH:mm"),
-        method: item.method
-      }));
+    return this.fetchFilteredApplyItems(baseDate, isPaymentRemindTarget, (item) => ({
+      id: item.id,
+      eventId: item.eventId,
+      brand: item.brand,
+      eventName: item.eventName,
+      applyName: item.applyName,
+      payEndDatetime: formatDateJST(item.payEndDate, "yyyy-MM-dd HH:mm"),
+      method: item.method
+    }));
   },
 
   /**
@@ -187,24 +159,8 @@ const ApplicationRepository = {
     const applySheet = this.getApplySheet();
     if (!applySheet) throw new Error("「申し込み管理」シートが見つかりません。");
 
-    let eventId = data.eventId || '';
-    let brand = data.brand || '';
-    let eventName = data.eventName || '';
-
-    // イベントマスターから補完
-    if (eventId && (!brand || !eventName)) {
-      const masterSheet = EventRepository.getMasterSheet();
-      if (masterSheet) {
-        const mValues = masterSheet.getDataRange().getValues();
-        for (let i = 1; i < mValues.length; i++) {
-          if (String(mValues[i][MASTER_COL.ID]) === eventId) {
-            brand = brand || String(mValues[i][MASTER_COL.BRAND] || '');
-            eventName = eventName || String(mValues[i][MASTER_COL.EVENT_NAME] || '');
-            break;
-          }
-        }
-      }
-    }
+    const eventId = data.eventId || '';
+    const { brand, eventName } = this.resolveParentEventInfo(eventId, data.brand || '', data.eventName || '');
 
     const values = applySheet.getDataRange().getValues();
     const applyId = generateNextId(values, APPLY_COL.APPLY_ID, 'AP');
@@ -257,22 +213,11 @@ const ApplicationRepository = {
       throw new Error(`申し込みID「${data.id}」の行が見つかりません。`);
     }
 
-    let brand = data.brand || '';
-    let eventName = data.eventName || '';
-
-    if (data.eventId && (!brand || !eventName)) {
-      const masterSheet = EventRepository.getMasterSheet();
-      if (masterSheet) {
-        const mValues = masterSheet.getDataRange().getValues();
-        for (let i = 1; i < mValues.length; i++) {
-          if (String(mValues[i][MASTER_COL.ID]) === String(data.eventId)) {
-            brand = brand || String(mValues[i][MASTER_COL.BRAND] || '');
-            eventName = eventName || String(mValues[i][MASTER_COL.EVENT_NAME] || '');
-            break;
-          }
-        }
-      }
-    }
+    const { brand, eventName } = this.resolveParentEventInfo(
+      data.eventId || '',
+      data.brand || '',
+      data.eventName || ''
+    );
 
     applySheet.getRange(targetRow, APPLY_COL.EVENT_ID + 1).setValue(data.eventId || '');
     if (brand) applySheet.getRange(targetRow, APPLY_COL.BRAND + 1).setValue(brand);
@@ -283,8 +228,67 @@ const ApplicationRepository = {
     applySheet.getRange(targetRow, APPLY_COL.APPLY_METHOD + 1).setValue(data.method || '');
     applySheet.getRange(targetRow, APPLY_COL.RESULT_DATE + 1).setValue(data.resultDatetime || '');
     applySheet.getRange(targetRow, APPLY_COL.PAY_END_DATE + 1).setValue(data.payEndDatetime || '');
-  }
-,
+  },
+
+  /**
+   * 親イベントのブランド名・イベント名変更を紐づく申し込み行へ同期反映する
+   * @param {string} eventId - イベントID (EV-xxx)
+   * @param {string} brand - 更新後ブランド名
+   * @param {string} eventName - 更新後イベント名
+   */
+  syncParentEventInfo(eventId, brand, eventName) {
+    const applySheet = this.getApplySheet();
+    if (!applySheet) return;
+
+    const targetId = String(eventId);
+    const applyValues = applySheet.getDataRange().getValues();
+    for (let j = 1; j < applyValues.length; j++) {
+      if (String(applyValues[j][APPLY_COL.EVENT_ID]) === targetId) {
+        applySheet.getRange(j + 1, APPLY_COL.BRAND + 1).setValue(brand || '');
+        applySheet.getRange(j + 1, APPLY_COL.EVENT_NAME + 1).setValue(eventName || '');
+      }
+    }
+  },
+
+  /**
+   * 判定関数・変換関数を使って対象申込アイテムを抽出する（内部ヘルパー）
+   * @param {Date} baseDate - 基準日時
+   * @param {function(Object, Date): boolean} predicate - 抽出判定関数
+   * @param {function(Object): ApplicationDto} mapItem - DTO変換関数
+   * @returns {ApplicationDto[]}
+   */
+  fetchFilteredApplyItems(baseDate, predicate, mapItem) {
+    const applyData = this.getApplyData();
+    if (applyData.length <= 1) return [];
+
+    return applyData
+      .slice(1)
+      .map(row => this.extractApplyFilterItem(row))
+      .filter(item => predicate(item, baseDate))
+      .map(mapItem);
+  },
+
+  /**
+   * イベントマスターから不足しているブランド名・イベント名を補完する（内部ヘルパー）
+   * @param {string} eventId - イベントID
+   * @param {string} brand - 指定ブランド名
+   * @param {string} eventName - 指定イベント名
+   * @returns {{ brand: string, eventName: string }}
+   */
+  resolveParentEventInfo(eventId, brand, eventName) {
+    let resolvedBrand = brand || '';
+    let resolvedEventName = eventName || '';
+
+    if (eventId && (!resolvedBrand || !resolvedEventName)) {
+      const parent = EventRepository.findEventBrandAndName(eventId);
+      if (parent) {
+        resolvedBrand = resolvedBrand || parent.brand;
+        resolvedEventName = resolvedEventName || parent.eventName;
+      }
+    }
+
+    return { brand: resolvedBrand, eventName: resolvedEventName };
+  },
 
   /**
    * 「申し込み管理」シートを取得

@@ -106,156 +106,204 @@ function classifyApplications(inputApps, eventId, existingApps) {
   const seenUrlPeriodMap = new Map();
 
   for (let i = 0; i < inputApps.length; i++) {
-    const app = inputApps[i];
-    const normApplyName = normalizeEventMatchText(app.applyName);
-    const normMethod = normalizeMethodForMatch(app.method);
-    const urlSetKey = extractNormalizedUrlSetKey(app.method);
-    const startDt = String(app.startDatetime || '').trim();
-    const endDt = String(app.endDatetime || '').trim();
-    const resultDt = String(app.resultDatetime || '').trim();
-    const payEndDt = String(app.payEndDatetime || '').trim();
-    const hasPeriod = Boolean(startDt && endDt);
-    const urlPeriodKey = (urlSetKey && hasPeriod)
-      ? [eventId || '', startDt, endDt, urlSetKey].join('|')
-      : '';
+    const entry = buildApplicationMatchEntry(inputApps[i], eventId);
 
-    // リクエスト内の重複も防止
-    const reqKey = [
-      eventId || '',
-      normApplyName,
-      startDt,
-      endDt,
-      resultDt,
-      payEndDt,
-      normMethod
-    ].join('|');
-
-    if (seenKeys.has(reqKey)) {
-      skippedApplications.push({
-        applyName: app.applyName,
-        reason: 'duplicate_in_request',
-        existingId: null
-      });
+    if (checkInRequestDuplicate(entry, seenKeys, seenUrlPeriodMap, skippedApplications, warnings)) {
       continue;
     }
 
-    if (urlPeriodKey && seenUrlPeriodMap.has(urlPeriodKey)) {
-      const prev = seenUrlPeriodMap.get(urlPeriodKey);
-      const sameDates = prev.resultDt === resultDt && prev.payEndDt === payEndDt;
-      const sameName = normalizeEventMatchText(prev.applyName) === normApplyName;
-      if (sameDates) {
-        skippedApplications.push({
-          applyName: app.applyName,
-          reason: 'duplicate_in_request',
-          existingId: null
-        });
-        if (!sameName) {
-          warnings.push(
-            `申込「${app.applyName}」は同一リクエスト内の「${prev.applyName}」とURLおよび申込期間が一致していますが、受付名が異なるため重複としてスキップしました。`
-          );
-        }
-      } else {
-        skippedApplications.push({
-          applyName: app.applyName,
-          reason: 'update_candidate',
-          existingId: null
-        });
-        warnings.push(
-          `受付「${app.applyName}」は同一リクエスト内の「${prev.applyName}」と申込URLおよび申込期間が一致しますが、当落発表日時または入金締切日時が異なります（更新候補のため自動追加をスキップしました）。`
-        );
-      }
+    if (checkExistingApplicationMatch(entry, existingApps, seenKeys, seenUrlPeriodMap, skippedApplications, warnings)) {
       continue;
     }
 
-    // 1. 完全一致（正規化受付名 + 全日時 + 正規化method）
-    const exactMatch = existingApps.find(ex =>
-      normalizeEventMatchText(ex.applyName) === normApplyName &&
-      String(ex.startDatetime || '').trim() === startDt &&
-      String(ex.endDatetime || '').trim() === endDt &&
-      String(ex.resultDatetime || '').trim() === resultDt &&
-      String(ex.payEndDatetime || '').trim() === payEndDt &&
-      normalizeMethodForMatch(ex.method) === normMethod
-    );
-
-    if (exactMatch) {
-      skippedApplications.push({
-        applyName: app.applyName,
-        reason: 'duplicate',
-        existingId: exactMatch.id
-      });
-      seenKeys.add(reqKey);
-      if (urlPeriodKey) seenUrlPeriodMap.set(urlPeriodKey, { applyName: app.applyName, resultDt, payEndDt });
-      continue;
-    }
-
-    // 2. URL集合 + 申込期間（開始日時・締切日時）一致（URLなし時は対象外）
-    const urlPeriodMatches = (urlSetKey && hasPeriod)
-      ? existingApps.filter(ex =>
-          extractNormalizedUrlSetKey(ex.method) === urlSetKey &&
-          String(ex.startDatetime || '').trim() === startDt &&
-          String(ex.endDatetime || '').trim() === endDt
-        )
-      : [];
-
-    if (urlPeriodMatches.length > 0) {
-      const fullDateMatch = urlPeriodMatches.find(ex =>
-        String(ex.resultDatetime || '').trim() === resultDt &&
-        String(ex.payEndDatetime || '').trim() === payEndDt
-      );
-      const matchedApp = fullDateMatch || urlPeriodMatches[0];
-      const sameName = normalizeEventMatchText(matchedApp.applyName) === normApplyName;
-
-      if (fullDateMatch) {
-        skippedApplications.push({
-          applyName: app.applyName,
-          reason: 'duplicate',
-          existingId: matchedApp.id
-        });
-        if (!sameName) {
-          warnings.push(
-            `申込「${app.applyName}」は既存申込 (${matchedApp.id}「${matchedApp.applyName}」) とURLおよび申込期間・当落・入金締切が一致していますが、受付名が異なるため重複としてスキップしました。`
-          );
-        }
-        seenKeys.add(reqKey);
-        seenUrlPeriodMap.set(urlPeriodKey, { applyName: app.applyName, resultDt, payEndDt });
-        continue;
-      }
-
-      const nameNote = sameName ? '' : `（既存受付名「${matchedApp.applyName}」と受付名が異なります）`;
-      skippedApplications.push({
-        applyName: app.applyName,
-        reason: 'update_candidate',
-        existingId: matchedApp.id
-      });
-      warnings.push(
-        `受付「${app.applyName}」は既存申込 (${matchedApp.id}) と申込URLおよび申込期間が一致しますが、当落発表日時または入金締切日時が異なります${nameNote}（更新候補のため自動追加をスキップしました）。`
-      );
-      continue;
-    }
-
-    // 3. 同一イベント・同一受付名だが日時またはURLが異なる場合（締切延長・当落/入金変更等の更新候補）
-    const sameNameMatch = existingApps.find(ex =>
-      normalizeEventMatchText(ex.applyName) === normApplyName
-    );
-
-    if (sameNameMatch) {
-      skippedApplications.push({
-        applyName: app.applyName,
-        reason: 'update_candidate',
-        existingId: sameNameMatch.id
-      });
-      warnings.push(
-        `受付「${app.applyName}」は既存申込 (${sameNameMatch.id}) と日時または申込方法が異なります（更新候補のため自動追加をスキップしました）。`
-      );
-      continue;
-    }
-
-    seenKeys.add(reqKey);
-    if (urlPeriodKey) seenUrlPeriodMap.set(urlPeriodKey, { applyName: app.applyName, resultDt, payEndDt });
-    toAdd.push(app);
+    recordSeenApplication(entry, seenKeys, seenUrlPeriodMap);
+    toAdd.push(entry.app);
   }
 
   return { toAdd, skippedApplications, warnings };
+}
+
+/**
+ * 申込照合用の正規化済みキー一式を組み立てる（内部ヘルパー）
+ * @param {ImportApplicationInput} app
+ * @param {string} eventId
+ * @returns {Object}
+ */
+function buildApplicationMatchEntry(app, eventId) {
+  const normApplyName = normalizeEventMatchText(app.applyName);
+  const normMethod = normalizeMethodForMatch(app.method);
+  const urlSetKey = extractNormalizedUrlSetKey(app.method);
+  const startDt = String(app.startDatetime || '').trim();
+  const endDt = String(app.endDatetime || '').trim();
+  const resultDt = String(app.resultDatetime || '').trim();
+  const payEndDt = String(app.payEndDatetime || '').trim();
+  const hasPeriod = Boolean(startDt && endDt);
+  const urlPeriodKey = (urlSetKey && hasPeriod)
+    ? [eventId || '', startDt, endDt, urlSetKey].join('|')
+    : '';
+  const reqKey = [
+    eventId || '',
+    normApplyName,
+    startDt,
+    endDt,
+    resultDt,
+    payEndDt,
+    normMethod
+  ].join('|');
+
+  return { app, normApplyName, normMethod, urlSetKey, startDt, endDt, resultDt, payEndDt, hasPeriod, urlPeriodKey, reqKey };
+}
+
+/**
+ * 同一リクエスト内の重複・更新候補を判定し、該当する場合は結果配列へ追記する（内部ヘルパー）
+ * @returns {boolean} 該当してスキップすべき場合は true
+ */
+function checkInRequestDuplicate(entry, seenKeys, seenUrlPeriodMap, skippedApplications, warnings) {
+  const { app, normApplyName, resultDt, payEndDt, urlPeriodKey, reqKey } = entry;
+
+  if (seenKeys.has(reqKey)) {
+    skippedApplications.push({
+      applyName: app.applyName,
+      reason: 'duplicate_in_request',
+      existingId: null
+    });
+    return true;
+  }
+
+  if (!urlPeriodKey || !seenUrlPeriodMap.has(urlPeriodKey)) {
+    return false;
+  }
+
+  const prev = seenUrlPeriodMap.get(urlPeriodKey);
+  const sameDates = prev.resultDt === resultDt && prev.payEndDt === payEndDt;
+  const sameName = normalizeEventMatchText(prev.applyName) === normApplyName;
+  if (sameDates) {
+    skippedApplications.push({
+      applyName: app.applyName,
+      reason: 'duplicate_in_request',
+      existingId: null
+    });
+    if (!sameName) {
+      warnings.push(
+        `申込「${app.applyName}」は同一リクエスト内の「${prev.applyName}」とURLおよび申込期間が一致していますが、受付名が異なるため重複としてスキップしました。`
+      );
+    }
+  } else {
+    skippedApplications.push({
+      applyName: app.applyName,
+      reason: 'update_candidate',
+      existingId: null
+    });
+    warnings.push(
+      `受付「${app.applyName}」は同一リクエスト内の「${prev.applyName}」と申込URLおよび申込期間が一致しますが、当落発表日時または入金締切日時が異なります（更新候補のため自動追加をスキップしました）。`
+    );
+  }
+  return true;
+}
+
+/**
+ * 既存申込との重複・更新候補を判定し、該当する場合は結果配列へ追記する（内部ヘルパー）
+ * @returns {boolean} 該当してスキップすべき場合は true
+ */
+function checkExistingApplicationMatch(entry, existingApps, seenKeys, seenUrlPeriodMap, skippedApplications, warnings) {
+  const { app, normApplyName, normMethod, urlSetKey, startDt, endDt, resultDt, payEndDt, hasPeriod } = entry;
+
+  // 1. 完全一致（正規化受付名 + 全日時 + 正規化method）
+  const exactMatch = existingApps.find(ex =>
+    normalizeEventMatchText(ex.applyName) === normApplyName &&
+    String(ex.startDatetime || '').trim() === startDt &&
+    String(ex.endDatetime || '').trim() === endDt &&
+    String(ex.resultDatetime || '').trim() === resultDt &&
+    String(ex.payEndDatetime || '').trim() === payEndDt &&
+    normalizeMethodForMatch(ex.method) === normMethod
+  );
+
+  if (exactMatch) {
+    skippedApplications.push({
+      applyName: app.applyName,
+      reason: 'duplicate',
+      existingId: exactMatch.id
+    });
+    recordSeenApplication(entry, seenKeys, seenUrlPeriodMap);
+    return true;
+  }
+
+  // 2. URL集合 + 申込期間（開始日時・締切日時）一致（URLなし時は対象外）
+  const urlPeriodMatches = (urlSetKey && hasPeriod)
+    ? existingApps.filter(ex =>
+        extractNormalizedUrlSetKey(ex.method) === urlSetKey &&
+        String(ex.startDatetime || '').trim() === startDt &&
+        String(ex.endDatetime || '').trim() === endDt
+      )
+    : [];
+
+  if (urlPeriodMatches.length > 0) {
+    const fullDateMatch = urlPeriodMatches.find(ex =>
+      String(ex.resultDatetime || '').trim() === resultDt &&
+      String(ex.payEndDatetime || '').trim() === payEndDt
+    );
+    const matchedApp = fullDateMatch || urlPeriodMatches[0];
+    const sameName = normalizeEventMatchText(matchedApp.applyName) === normApplyName;
+
+    if (fullDateMatch) {
+      skippedApplications.push({
+        applyName: app.applyName,
+        reason: 'duplicate',
+        existingId: matchedApp.id
+      });
+      if (!sameName) {
+        warnings.push(
+          `申込「${app.applyName}」は既存申込 (${matchedApp.id}「${matchedApp.applyName}」) とURLおよび申込期間・当落・入金締切が一致していますが、受付名が異なるため重複としてスキップしました。`
+        );
+      }
+      recordSeenApplication(entry, seenKeys, seenUrlPeriodMap);
+      return true;
+    }
+
+    const nameNote = sameName ? '' : `（既存受付名「${matchedApp.applyName}」と受付名が異なります）`;
+    skippedApplications.push({
+      applyName: app.applyName,
+      reason: 'update_candidate',
+      existingId: matchedApp.id
+    });
+    warnings.push(
+      `受付「${app.applyName}」は既存申込 (${matchedApp.id}) と申込URLおよび申込期間が一致しますが、当落発表日時または入金締切日時が異なります${nameNote}（更新候補のため自動追加をスキップしました）。`
+    );
+    return true;
+  }
+
+  // 3. 同一イベント・同一受付名だが日時またはURLが異なる場合（締切延長・当落/入金変更等の更新候補）
+  const sameNameMatch = existingApps.find(ex =>
+    normalizeEventMatchText(ex.applyName) === normApplyName
+  );
+
+  if (sameNameMatch) {
+    skippedApplications.push({
+      applyName: app.applyName,
+      reason: 'update_candidate',
+      existingId: sameNameMatch.id
+    });
+    warnings.push(
+      `受付「${app.applyName}」は既存申込 (${sameNameMatch.id}) と日時または申込方法が異なります（更新候補のため自動追加をスキップしました）。`
+    );
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * 重複判定用の既出集合へ登録する（内部ヘルパー）
+ */
+function recordSeenApplication(entry, seenKeys, seenUrlPeriodMap) {
+  seenKeys.add(entry.reqKey);
+  if (entry.urlPeriodKey) {
+    seenUrlPeriodMap.set(entry.urlPeriodKey, {
+      applyName: entry.app.applyName,
+      resultDt: entry.resultDt,
+      payEndDt: entry.payEndDt
+    });
+  }
 }
 
 /**

@@ -76,9 +76,9 @@ const DiscordFormatter = {
    */
   formatRemindEmbed(item, { timeLabel, timeStr, color = 0x3498db } = {}) {
     if (!item) return null;
-    const title = formatBrandEventTitle(item.brand, item.eventName || item.name || "");
+    const title = formatBrandEventTitle(item.brand, item.eventName || "");
     const applyName = item.applyName || "未指定";
-    const method = item.method || item.applyMethod || "";
+    const method = item.method || "";
     const embedColor = (typeof getBrandColor === 'function' ? getBrandColor(item.brand) : null) || color;
 
     const fields = [
