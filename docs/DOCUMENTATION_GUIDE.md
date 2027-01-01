@@ -15,7 +15,7 @@
 └── docs/
     ├── ARCHITECTURE.md             # 3. 層構造・設計原則・コーディングルール
     ├── SYSTEM_SPEC.md              # 4. 全体データフロー・用語集・DTO・共通通知仕様
-    ├── API_SPEC.md                 # 5. API 入出力契約（外部取込・Webアプリ RPC）
+    ├── API_SPEC.md                 # 5. 外部取込 API 入出力契約
     ├── DOCUMENTATION_GUIDE.md      # 6. 文書運用・記述方針・Mermaid 基準（本ファイル）
     └── design/                     # 機能別詳細設計（ドメイン用語で記述）
         ├── BATCH_DESIGN.md         # 7. 定期通知バッチ・メンテナンス設計
@@ -29,7 +29,7 @@
 | `AGENTS.md`（`.agents/AGENTS.md` と同期） | AI コーディング時の絶対ルール・制約 |
 | `docs/ARCHITECTURE.md` | 5 層構造、モジュール依存関係、コーディング規約、共通の外部制約対策 |
 | `docs/SYSTEM_SPEC.md` | 全体データフロー、用語集、エンティティ定義、共通 Discord 通知仕様 |
-| `docs/API_SPEC.md` | 外部取込 API と Webアプリ RPC の入出力契約・制約・副作用・エラー |
+| `docs/API_SPEC.md` | 外部取込 API の入出力契約・制約・副作用・エラー |
 | `docs/design/*.md` | 機能ごとの業務ルール・判定手順・フロー・画面仕様 |
 | `docs/DOCUMENTATION_GUIDE.md` | 正本管理、記述方針、Mermaid 基準 |
 

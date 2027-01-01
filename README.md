@@ -14,7 +14,7 @@ Google Apps Script (GAS) を活用し、チケット申込・イベントスケ�
 | **[`AGENTS.md`](AGENTS.md)** | **AI エージェント向け**: コード生成制約、カプセル化ルール、Git 運用規約 |
 | **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** | **設計・構造の正本**: レイヤー構造、モジュール依存関係（Mermaid）、DTO 規約、429 リトライ・プロキシ対策 |
 | **[`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md)** | **共通仕様の正本**: 機能データフロー（Mermaid）、用語集、エンティティ定義、Discord 通知仕様 |
-| **[`docs/API_SPEC.md`](docs/API_SPEC.md)** | **API 仕様の正本**: 外部取込 API（`upsertEventApplications`）・Webアプリ RPC の入出力・制約・副作用・エラー |
+| **[`docs/API_SPEC.md`](docs/API_SPEC.md)** | **API 仕様の正本**: 外部取込 API（`upsertEventApplications`）の入出力・制約・副作用・エラー |
 | **[`docs/design/BATCH_DESIGN.md`](docs/design/BATCH_DESIGN.md)** | **バッチ詳細設計**: 定期通知バッチ・抽出条件・0 件時挙動・通知文面・カレンダー登録・メンテナンス |
 | **[`docs/design/API_DESIGN.md`](docs/design/API_DESIGN.md)** | **API 詳細設計**: 登録フロー（シーケンス図）・イベント照合・申込分類・検証・排他制御・採番 |
 | **[`docs/design/WEBAPP_DESIGN.md`](docs/design/WEBAPP_DESIGN.md)** | **Webアプリ詳細設計**: 画面・アーカイブ仕様、初期データ注入、個別チャンネル 3 択画面フロー、単一ファイル制約 |
@@ -41,7 +41,7 @@ Google Apps Script (GAS) を活用し、チケット申込・イベントスケ�
 │   └── design/                         # 機能別詳細設計書
 │       ├── BATCH_DESIGN.md             # 定期通知バッチ・メンテナンス詳細設計
 │       ├── API_DESIGN.md               # API・重複判定・登録フロー詳細設計
-│       └── WEBAPP_DESIGN.md            # Webアプリ画面・RPC連携詳細設計
+│       └── WEBAPP_DESIGN.md            # Webアプリ画面詳細設計
 ├── config.local.example.js             # ローカル設定テンプレート
 ├── package.json                        # clasp 操作・構文検証・テスト用スクリプト
 ├── jsconfig.json                       # JS 開発用エディタ設定

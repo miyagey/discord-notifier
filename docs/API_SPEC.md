@@ -1,6 +1,6 @@
 # API インターフェース仕様書 (`docs/API_SPEC.md`)
 
-本ドキュメントは、外部監視エージェントおよび Webアプリ画面向けに公開する API 契約の正本です。リクエスト・レスポンス形式、制約、副作用、エラー時の振る舞いのみを記載します。
+本ドキュメントは、外部監視エージェント向けに公開する外部取込 API 契約の正本です。リクエスト・レスポンス形式、制約、副作用、エラー時の振る舞いのみを記載します。
 
 - **内部設計（照合・検証・登録フロー）**: [API・登録フロー詳細設計](design/API_DESIGN.md)
 - **用語集・データモデル・通知仕様**: [システム構造 & データ仕様書](SYSTEM_SPEC.md)
@@ -252,19 +252,3 @@
 - 開催期間＋会場一致の候補がある場合は、`newEventPolicy: "create"` でも `result: "ambiguous"` を返します。
 - 新規イベント作成予定時は `result: "event_created"`, `createdEvent: false`, `wouldCreateEvent: true` を返します。
 - 既存イベント一致かつ追加対象あり時は `result: "application_added"`, `createdEvent: false`, `addedApplicationIds: []` を返します。
-
----
-
-## 3. Webアプリ RPC API
-
-Webアプリ画面からサーバーへ呼び出す公開インターフェース一覧です。
-
-| 関数名 | 入力 | 正常時出力 | エラー時出力 | 副作用・通知 |
-| :--- | :--- | :--- | :--- | :--- |
-| `doGet(e)` | HTTP GET リクエスト | 初期データ埋込済み HTML | エラー HTML | なし（最新データ読取のみ） |
-| `doPost(e)` | HTTP POST リクエスト | [外部取込 API](#2-外部取込-api-upserteventapplications) の JSON 応答 | 同左（`success: false`） | [2.5](#25-result-一覧と副作用) に従う |
-| `getAppData()` | なし | `{ success: true, events: EventDto[], applications: ApplicationDto[], brands: string[], updatedAt: string }` | `{ success: false, error: string, events: [], applications: [], brands: [], updatedAt: string }` | なし（`updatedAt` は `yyyy-MM-dd HH:mm:ss`） |
-| `createEvent(data)` | `{ brand, eventName, startDate, endDate, location, description, discordChannel }` | `{ success: true, eventId: string, discordChannelId: string \| null }` | `{ success: false, error: string }`（必須欠落・`discordChannel` 不備・共有元不備・保存失敗時） | イベント保存 → カレンダー予定作成・ID 保存・カレンダー通知 → 個別チャンネル処理（`create` / `none` / `share`） |
-| `updateEvent(data)` | `{ id, brand, eventName, startDate, endDate, location, description }` | `{ success: true, calendarSync: 'updated' \| 'recreated' \| 'failed', calendarEventId: string \| null }` | `{ success: false, error: string }`（`id` 未指定・対象なし・保存失敗時） | イベント更新、紐付く申込のブランド・イベント名同期、カレンダー予定更新（未登録・削除済み時は再作成して ID 保存）。カレンダー同期失敗でも `success: true`（`calendarSync: 'failed'`） |
-| `createApplication(data)` | `{ eventId, brand, eventName, applyName, startDatetime, endDatetime, resultDatetime, payEndDatetime, method }` | `{ success: true, applyId: string }` | `{ success: false, error: string }`（`applyName` 未指定・保存失敗時） | 申込保存、申込通知送信 |
-| `updateApplication(data)` | `{ id, eventId, applyName, startDatetime, endDatetime, resultDatetime, payEndDatetime, method }` | `{ success: true }` | `{ success: false, error: string }`（`id` 未指定・対象なし・保存失敗時） | 申込更新（ステータス計算列は維持） |
