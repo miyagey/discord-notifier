@@ -2,7 +2,9 @@
 
 本ドキュメントは、`discord-notifier` システムのレイヤー構造、モジュール依存関係、設計原則、および共通の制約対策に関する**正本**です。
 
-> 📖 **機能仕様・データ構造・API・トリガー仕様**: [docs/SYSTEM_SPEC.md](SYSTEM_SPEC.md)  
+> 📖 **共通データ仕様・Discord 通知仕様**: [docs/SYSTEM_SPEC.md](SYSTEM_SPEC.md)  
+> 🔌 **API インターフェース仕様**: [docs/API_SPEC.md](API_SPEC.md)  
+> ⚙️ **機能別詳細設計**: [API・登録フロー](design/API_DESIGN.md) / [定期バッチ・メンテナンス](design/BATCH_DESIGN.md) / [Webアプリ画面](design/WEBAPP_DESIGN.md)  
 > 🛠️ **セットアップ・コマンド・CI/CD**: [README.md](../README.md)
 
 ---

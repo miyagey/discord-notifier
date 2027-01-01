@@ -11,8 +11,12 @@
 | ドキュメント | 参照すべき目的・内容 |
 | :--- | :--- |
 | **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** | **【最重要】アーキテクチャ・5層ディレクトリ構造・モジュール依存関係・設計原則・外部API制約対策の正本** |
-| **[`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md)** | データエンティティ、Webアプリ / 外部取込 API、定期通知バッチ・トリガー、Discord 通知仕様の正本 |
-| **[`docs/DOCUMENTATION_GUIDE.md`](docs/DOCUMENTATION_GUIDE.md)** | ドキュメント役割分担、Mermaid 図の描き分け・構文チェック基準 |
+| **[`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md)** | 全体データフロー、データエンティティ（DTO・シート数式）、共通 Discord 通知仕様の正本 |
+| **[`docs/API_SPEC.md`](docs/API_SPEC.md)** | 外部取込 API（`upsertEventApplications`）・Webアプリ RPC のインターフェース仕様・認証・エラー形式の正本 |
+| **[`docs/design/BATCH_DESIGN.md`](docs/design/BATCH_DESIGN.md)** | 定期通知バッチ・トリガー・抽出条件（`DomainRules.js`）・`REMIND_CONFIGS`・メンテナンスの詳細設計 |
+| **[`docs/design/API_DESIGN.md`](docs/design/API_DESIGN.md)** | 登録フロー（`EventRegistrationService`）・重複判定（`EventMatching.js`）・検証・排他制御・採番の詳細設計 |
+| **[`docs/design/WEBAPP_DESIGN.md`](docs/design/WEBAPP_DESIGN.md)** | Webアプリ画面構成・アーカイブ・`doGet` 初期注入・Discord 3 択画面フロー・単一ファイル構成制約の詳細設計 |
+| **[`docs/DOCUMENTATION_GUIDE.md`](docs/DOCUMENTATION_GUIDE.md)** | ドキュメント役割分担、配置判定、Mermaid 図の描き分け・構文チェック基準 |
 | **[`README.md`](README.md)** | 開発環境セットアップ、クレデンシャル設定、`npm` / `clasp` 操作、CI/CD 運用手順 |
 
 ---

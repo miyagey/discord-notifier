@@ -1,8 +1,10 @@
 # システム構造 & データ仕様書 (`docs/SYSTEM_SPEC.md`)
 
-本ドキュメントは、`discord-notifier` システムのデータエンティティ、Webアプリ API、外部取込 API、定期通知バッチ、トリガー、および Discord 通知仕様の**正本**です。
+本ドキュメントは、`discord-notifier` システムの全体データフロー、データエンティティ（スプレッドシート / DTO / 数式）、および全機能共通の Discord 通知仕様の**正本**です。機能別仕様・詳細設計は以下の各正本を参照してください。
 
-> 📖 **レイヤー構造・設計原則・エラー処理**: [docs/ARCHITECTURE.md](ARCHITECTURE.md)  
+> 🔌 **API インターフェース仕様（外部取込 API / Webアプリ RPC）**: [docs/API_SPEC.md](API_SPEC.md)  
+> ⚙️ **機能別詳細設計**: [API・登録フロー](design/API_DESIGN.md) / [定期バッチ・メンテナンス](design/BATCH_DESIGN.md) / [Webアプリ画面](design/WEBAPP_DESIGN.md)  
+> 🏗️ **レイヤー構造・設計原則・エラー処理**: [docs/ARCHITECTURE.md](ARCHITECTURE.md)  
 > 🛠️ **セットアップ・コマンド・CI/CD**: [README.md](../README.md)  
 > 💡 **旧 Google フォーム連携**: 廃止済み（過去仕様・コードは [Release: legacy-form-final](https://github.com/miyagey/discord-notifier/releases/tag/legacy-form-final) を参照）
 
@@ -109,92 +111,32 @@ flowchart TB
 
 ---
 
-## 3. Webアプリ仕様 (`src/interface/WebApp.js`)
+## 3. Webアプリ & 外部取込 API 仕様（概要）
 
-Google Apps Script の Webアプリ機能（`HtmlService`）を用いた Single Page Application (SPA) です。
+- **Webアプリ (`doGet` / `src/interface/index.html`)**: GAS の `HtmlService` を用いた単一ファイル構成の SPA です。イベント・申込の閲覧／登録／更新／90 日アーカイブ分離、新規イベント登録時の Discord チャンネル 3 択（新規作成 / 作成しない / 既存と共有）、編集時のカレンダー自動同期に対応します。
+- **外部取込 API (`doPost` / `src/application/ImportService.js`)**: 外部監視エージェントから JSON でイベント・申込を一括登録する HTTP POST エンドポイントです（クエリパラメータ `token` 認証、`dryRun`、重複判定、`LockService` 排他制御、`options.newEventPolicy` / `options.discordChannel` 対応）。
 
-### 3.1 構成とアクセス
-- **エントリーポイント**: `doGet(e)` / `doPost(e)`
-- **フロントエンド**: `src/interface/index.html`（Glassmorphism UI / モバイルファースト / 単一ファイル構成）
-- **公開URL**: `WEBAPP_URL`（Cloudflare 経由の短縮ドメイン等）
+詳細仕様・設計は以下を参照してください（旧 §3.1〜§3.4 の移設先）：
 
-### 3.2 サーバー側 RPC API インターフェース
-
-| 関数名 | 引数 | 戻り値 | 処理内容 |
-| :--- | :--- | :--- | :--- |
-| `doGet(e)` | `e` (イベント) | `HtmlOutput` | Webアプリ画面を返却。初期データ（`events`, `applications`, `brands`）を HTML に直接注入して高速表示 |
-| `doPost(e)` | `e` (HTTP POSTイベント) | `TextOutput` (JSON) | 外部監視エージェントからの JSON リクエストを受け取り、`ImportService.handleUpsertEventApplications` へ委譲 |
-| `getAppData()` | なし | `{ success, events, applications, brands, updatedAt }` | 最新のイベント・申込一覧を取得 |
-| `createEvent(data)` | `{ brand, eventName, startDate, endDate, location, description, discordChannel }` | `{ success, eventId, discordChannelId }` | イベント新規登録。**シート登録 → カレンダー作成（ID書き戻し・通知） → Discord チャンネル処理**の順で実行。`discordChannel.mode` に応じて新規作成 (`create`、省略時デフォルト) / 作成しない (`none`) / 既存共有 (`share` + `shareFromEventId`) を行う |
-| `updateEvent(data)` | `{ id, brand, eventName, startDate, endDate, location, description }` | `{ success, calendarSync, calendarEventId }` | イベント情報更新。申し込み管理シートのブランド名・イベント名を同期更新した上で、Google カレンダーの予定も同期（タイトル・日程・会場・概要。未登録または削除済みの場合は再作成して ID を書き戻し）。`calendarSync` は `'updated'` / `'recreated'` / `'failed'` を返却（同期失敗時もシート更新自体は成功扱い） |
-| `createApplication(data)` | `{ eventId, brand, eventName, applyName, startDatetime, endDatetime, resultDatetime, payEndDatetime, method }` | `{ success, applyId }` | 申込新規登録。Discord 通知（`WEBHOOK_APPLY`）を実行 |
-| `updateApplication(data)` | `{ id, eventId, applyName, startDatetime, endDatetime, resultDatetime, payEndDatetime, method }` | `{ success }` | 申込情報更新（数式列は維持） |
-
-### 3.3 フロントエンド表示・アーカイブ仕様 (`src/interface/index.html`)
-
-- **ファーストビューとアーカイブの分離**:
-  - イベント終了（または申込締切）から 90 日以上経過した過去データは、ファーストビュー（通常タブ）の一覧から自動除外して一覧性を維持。
-  - 「📦 アーカイブ」タブを選択することで、開催年（YYYY）ごとにグループ化されたアコーディオン形式で過去イベント・申込を閲覧可能（最新年は初期展開）。
-- **カードの視認性向上と URL 短縮**:
-  - 長大な URL（トラッキングパラメータ付き等）は 35 文字程度に短縮し、`https://...` の外部リンクタグとして表示。
-  - 概要（`description`）は 3 行までの省略表示とし、クリックで全文展開可能。
-- **新規登録フォームの選択肢最適化**:
-  - チケット新規登録モーダル（`openTicketFormModal`）では、アーカイブ済みおよび終了済みのイベントを候補から除外。
-- **イベント新規登録・編集フォームの連携表示**:
-  - 新規登録フォームでは、Discord チャンネルの扱いを **新規作成 / 作成しない / 既存と共有** の 3 択（デフォルト: 新規作成）から選択可能。
-  - 「既存と共有」選択時のみ共有元イベント選択欄を表示し、Discord チャンネル付きのイベントのみを「`【ブランド】イベント名（開催日）`」形式（開催日の近い順）で列挙。
-  - 新規登録・編集フォームともに「保存すると」欄で保存時の動作（登録／更新・カレンダー同期・Discord チャンネルの扱い、編集時は Discord チャンネル名が変更されないこと）を表示。
-  - 編集保存後はカレンダー同期結果（同期完了・再作成・同期失敗）をトーストで通知。
-
-### 3.4 外部取込 API 仕様 (`doPost` / `src/application/ImportService.js`)
-
-外部の監視エージェントから JSON リクエストでイベント・申込を一括登録する HTTP POST エンドポイントです（ハイブリッド方式）。
-
-- **エンドポイント**: `POST https://script.google.com/macros/s/<デプロイID>/exec?token=<token>`
-- **認証**: クエリパラメータ `token`（`e.parameter.token`）のみを Script Properties の `IMPORT_API_TOKEN`（最優先）と照合。JSON 本文の `token` は使用せず無視する。未設定時または不一致時は副作用なしで `unauthorized` を返却（トークンおよびクエリ付き URL はログ・シート・レスポンスに出力しない）。
-- **サポートアクション**: `action: "upsertEventApplications"`
-- **入力検証・安全性**:
-  - `event.name`（必須・記号のみ不可・200 文字以内）、`event.brand` / `event.location`（文字列・100 文字以内）、`event.summary`（文字列・2000 文字以内）、`event.startDate` (`yyyy-MM-dd`)、`event.endDate` (`yyyy-MM-dd`、空なら `startDate` と同日、`startDate` 以降)。
-  - `applications`（最大 50 件）の各項目：`applyName`（必須・記号のみ不可・200 文字以内）、各種日時 (`yyyy-MM-dd HH:mm` かつ前後関係整合)、`method`（空欄、単一 `http(s)://` URL、ラベル付き URL を含む複数行テキスト、または応募手順テキスト。1000 文字以内・制御文字/危険スキーム不可・含む `http(s)://` URL 形式を検証）。
-  - 不正時は副作用なしで `validation_error` を返却。またシートへ書き込む文字列は数式インジェクション対策（先頭 `=`, `+`, `-`, `@` 等への `'` 付与）を実施。
-- **排他制御**: `dryRun: false` の場合、`LockService.getScriptLock()` により登録処理全体を直列化し、`EV-xxx` / `AP-xxx` の採番競合を防止（タイムアウト時は `lock_timeout` を返却）。
-- **重複判定（自然キー）**:
-  - **イベント**: 正規化イベント名（全角/半角・空白・記号揺れ吸収、Day1/Day2 等の数値は維持）+ `startDate` の一致を第一候補とする。同名・同日でも会場が明確に異なる場合、複数候補がある場合、または会場一致・空欄で近接日付（±3 日以内または重複）の既存イベントがある場合は自動登録せず `ambiguous` と `candidateEventIds` を返却。また名前が一致しなくても、会場が非空で正規化一致し、かつ開催期間が重なる既存イベントがある場合は `ambiguous` と `candidateEventIds` を返却する（`require_approval` / `dryRun` / `skip` 段階でブロック。承認後の `newEventPolicy: "create"` かつ `dryRun: false` では登録を続行し、候補 ID を `candidateEventIds` と `warnings` に記録）。
-  - **申込**: `eventId` + 正規化受付名 + 全 4 日時 + 正規化 `method` の完全一致、または同一イベント内で `method` から抽出した URL 集合（行単位抽出・順序非依存・末尾スラッシュ吸収・URL なし時は対象外）と `startDatetime` / `endDatetime` / `resultDatetime` / `payEndDatetime` が一致する場合は受付名が異なっても `duplicate` として既存 ID を返却（受付名が異なる場合は `warnings` に記録。新規イベント経路のリクエスト内重複も含む）。URL 集合と申込期間（開始・締切）が一致し当落発表・入金締切のみ異なる場合、または同一受付名で日時/URL が異なる場合は更新候補（`update_candidate`）として `warnings` に出力し自動追加をスキップ。
-- **ハイブリッド登録フロー (`options.newEventPolicy` / `options.discordChannel`)**:
-  - `options.discordChannel`: `{ mode: "create" | "none" | "share", shareFromEventId?: string }`（省略時・`mode` 省略時は `"create"`）。
-    - `"create"`: 新規イベント登録後に Discord テキストチャンネルを作成し ID を書き戻す。
-    - `"none"`: Discord チャンネルを作成しない（レスポンスの `discordChannelId` は `null`）。
-    - `"share"`: `shareFromEventId` の指定が必須。既存イベントの Discord チャンネル ID を新規イベント行へ書き込み、チャンネルは新規作成せずカレンダー予定は通常どおり作成する（レスポンスの `discordChannelId` に共有した ID を返却）。
-    - 不正な `mode`、`share` 時の `shareFromEventId` 欠落、存在しない共有元、共有元に Discord チャンネル ID がない場合は、登録前に `validation_error` を返却（`dryRun: true` でも同一判定）。
-  - **既存イベント一致時**: 未登録の申込のみ自動追加（`application_added`）。すべて重複時は `duplicate`。一部申込の登録失敗時は `partial_success`、全件失敗時は `internal_error`（失敗申込は `skippedApplications` に `insert_failed` として記録）。
-  - **新規イベント時**:
-    - `require_approval`（デフォルト）: 登録せず `candidate_detected` を返却（承認後に `create` で再送）。
-    - `create`: 二重化防止のため先に `EventRepository` へイベント挿入を実行し（失敗時は外部リソースを作らず `internal_error`）、成功後に `CalendarClient`（予定作成・ID 書き戻し・通知）、`DiscordClient`（`options.discordChannel.mode` に応じたチャンネル作成・共有・スキップ）、申込登録を一貫実行。外部 API の `null` / `false` 返却時は `warnings` へ記録。申込一部または全件失敗時は `partial_success` を返却。
-    - `skip`: 登録せず `skipped` を返却。
-- **`dryRun: true`**: シート・Discord・カレンダーを一切変更せず、判定結果のみを返却（新規イベント作成予定時は `createdEvent: false`, `wouldCreateEvent: true`）。
-- **レスポンス `discordChannelId`**: 作成または共有された Discord チャンネル ID（`none` 時や未作成時は `null`）。
-- **レスポンス `result` 一覧**: `application_added` / `candidate_detected` / `event_created` / `partial_success` / `duplicate` / `ambiguous` / `skipped` / `validation_error` / `unauthorized` / `lock_timeout` / `internal_error`
+| 旧節 | 内容 | 移設先 |
+| :--- | :--- | :--- |
+| §3.1 / §3.3 | 画面構成・表示仕様・アーカイブ分離・フォーム連携・`doGet` 初期注入・単一ファイル構成の制約 | [docs/design/WEBAPP_DESIGN.md](design/WEBAPP_DESIGN.md) |
+| §3.2 | サーバー側 RPC API（`doGet` / `doPost` / `getAppData` / `createEvent` / `updateEvent` / `createApplication` / `updateApplication`） | [docs/API_SPEC.md](API_SPEC.md#3-webアプリ-rpc-api-srcinterfacewebappjs) |
+| §3.4（契約・制約） | 外部取込 API `upsertEventApplications` の認証・リクエスト／レスポンス JSON・`options`・`result` 一覧・`dryRun` | [docs/API_SPEC.md](API_SPEC.md#2-外部取込-api-upserteventapplications) |
+| §3.4（内部設計） | 登録フロー（`EventRegistrationService`）・重複判定（`EventMatching.js`）・部分成功／`warnings`・排他制御／採番／数式インジェクション対策 | [docs/design/API_DESIGN.md](design/API_DESIGN.md) |
 
 ---
 
-## 4. 定期通知バッチ & トリガー仕様 (`src/interface/NotificationBatch.js`)
+## 4. 定期通知バッチ & トリガー仕様（概要）
 
-GAS エディタの「トリガー」（時間主導型）から定期実行されるバッチ処理群です。
+GAS エディタの「トリガー」（時間主導型）から、`src/interface/NotificationBatch.js` の 4 関数（`remindEndDate` / `remindPaymentEndDate` / `registerEventsToCalendar` / `notifyTomorrowEvents`）を定期実行します。既存カレンダー予定のタイトル移行用として手動スクリプト `migrateCalendarEventTitles`（`src/shared/Maintenance.js`）を備えます。
 
-### 4.1 バッチジョブ / トリガー一覧
+詳細仕様・設計は以下を参照してください（旧 §4.1〜§4.2 の移設先）：
 
-| 関数名 | 実行頻度 / 推奨タイミング | 抽出条件 | 通知先 Webhook | 対象なし時の挙動（サービス層内部判定） |
-| :--- | :--- | :--- | :--- | :--- |
-| `remindEndDate` | 毎日 午前 (08:00〜09:00) | ① 本日締切の通常申込（先着・リセール除く、締切時刻考慮）<br>② 翌日開始の先着受付<br>③ 現在受付期間中のリセール | `WEBHOOK_APPLY` | 通常申込なし時は「本日締切のチケット申込はありません」と案内通知。<br>先着・リセールは対象なし時は通知をスキップ |
-| `remindPaymentEndDate` | 毎日 午前 (08:00〜09:00) | 本日入金締切のチケット（締切時刻考慮） | `WEBHOOK_PAYMENT` | **対象なし時は通知を送信せず、ログ出力のみで終了** |
-| `registerEventsToCalendar` | 1時間おき推奨 | カレンダー未登録（`calendarEventId` が空）かつ開始日が入っているイベント | `WEBHOOK_CALENDAR` | 対象なし時はログ出力のみで終了。<br>登録成功時はカレンダー ID を更新し一括で Discord 通知 |
-| `notifyTomorrowEvents` | 毎日 夕方〜夜 (20:00〜21:00) | Google カレンダーの翌日終日・時間指定イベント | `WEBHOOK_CALENDAR` | 予定なし時は「明日の予定はありません」と通知 |
-
-### 4.2 Google カレンダー登録・メンテナンス仕様
-- **登録タイトル形式**: Webアプリ (`createEvent`) および定期バッチ (`registerEventsToCalendar`) から Google カレンダーへ新規登録される予定タイトルは、`【ブランド名】イベント名(システム登録)` 形式で登録されます（末尾に `(システム登録)` を自動付与、二重付与は防止）。
-- **既存予定メンテナンス (`src/shared/Maintenance.js`)**:
-  - `migrateCalendarEventTitles()`: スプレッドシート上にカレンダー ID が登録されている全イベントを対象に、Google カレンダー上の予定タイトル末尾に `(システム登録)` が未付与のもののみ追記更新する手動実行用スクリプトです（冪等性を持ち、付与済みの予定や見つからない予定は安全にスキップします）。
+| 旧節 | 内容 | 移設先 |
+| :--- | :--- | :--- |
+| §4.1 | バッチジョブ / トリガー一覧・`DomainRules.js` 抽出条件・0 件時挙動・`REMIND_CONFIGS` 文面対応 | [docs/design/BATCH_DESIGN.md](design/BATCH_DESIGN.md) |
+| §4.2 | Google カレンダー登録タイトル形式 `(システム登録)`・メンテナンススクリプト `migrateCalendarEventTitles` | [docs/design/BATCH_DESIGN.md](design/BATCH_DESIGN.md#5-google-カレンダー登録翌日予定通知メンテナンス仕様) |
 
 ---
 
