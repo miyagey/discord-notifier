@@ -26,7 +26,7 @@ AI は作業を実施する際、本指示書および `AGENTS.md` に定めら�
 
 * **`README.md`**: 環境構築・クレデンシャル設定・`clasp` / `npm` コマンド・CI/CD 設定など、開発者のオンボーディングに必要な情報のみを記述する。API 詳細やトリガー仕様は `docs/SYSTEM_SPEC.md`、設計・レイヤー構造の詳細は `docs/ARCHITECTURE.md` へのリンクで案内する。
 * **`AGENTS.md`**（`.agents/AGENTS.md` と内容を同期、相対リンクのみ調整）: AI コーディング時に絶対遵守すべき「行動指針・制約ルール」のみを命令形で記述する。
-* **`docs/ARCHITECTURE.md`**: `spreadsheet/` 配下 5 ディレクトリ（`interface` / `application` / `domain` / `infrastructure` / `shared`）の層構造、モジュール依存関係、DTO パターン、エラーハンドリング方針の正本。
+* **`docs/ARCHITECTURE.md`**: `src/` 配下 5 ディレクトリ（`interface` / `application` / `domain` / `infrastructure` / `shared`）の層構造、モジュール依存関係、DTO パターン、エラーハンドリング方針の正本。
 * **`docs/SYSTEM_SPEC.md`**: 機能概要、データモデル（`EventDto` / `ApplicationDto`・シート数式）、Webアプリ API、外部取込 API、定期通知バッチ・トリガー、Discord 通知仕様の正本。
 * **`docs/DOCUMENTATION_GUIDE.md`**: ドキュメント構成ルールと Mermaid 図の描き分け基準を管理する。
 
@@ -46,7 +46,7 @@ AI がドキュメント内の Mermaid 図を作成・更新する場合は、�
    * 内部クラス名やファイル名には踏み込まず、3 階層（入力・トリガー ➔ アプリケーション処理 ➔ データストア・外部連携）の機能的繋がりを描画する。
 
 3. **`docs/ARCHITECTURE.md` 用（モジュール・レイヤー構造図）**:
-   * `spreadsheet/` 配下のディレクトリ構造（`interface/`, `application/`, `domain/`, `infrastructure/`, `shared/`）および外部リソースに対応する層構造と依存関係（呼び出し方向）を明示する。
+   * `src/` 配下のディレクトリ構造（`interface/`, `application/`, `domain/`, `infrastructure/`, `shared/`）および外部リソースに対応する層構造と依存関係（呼び出し方向）を明示する。
    * `EventRepository`、`ApplicationRepository`、`CalendarClient`、`DiscordClient`、`DiscordFormatter`、`EventRegistrationService`、`ImportService`、`DomainRules.js`、`EventMatching.js` など実在するオブジェクト・ファイル名と一致させる。
 
 ---

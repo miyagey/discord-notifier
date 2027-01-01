@@ -20,7 +20,7 @@ Google Apps Script (GAS) を活用し、チケット申込・イベントスケ�
 
 ## 📁 ディレクトリ構成
 
-スプレッドシート側の GAS プロジェクトを `spreadsheet/` 配下に 5 層ディレクトリ構成で配置しています（旧 Google フォーム連携は廃止済み。詳細は [docs/SYSTEM_SPEC.md](docs/SYSTEM_SPEC.md) を参照）。
+スプレッドシート側の GAS プロジェクトを `src/` 配下に 5 層ディレクトリ構成で配置しています（旧 Google フォーム連携は廃止済み。詳細は [docs/SYSTEM_SPEC.md](docs/SYSTEM_SPEC.md) を参照）。
 
 ```text
 .
@@ -36,7 +36,7 @@ Google Apps Script (GAS) を活用し、チケット申込・イベントスケ�
 ├── config.local.example.js             # ローカル設定テンプレート
 ├── package.json                        # clasp 操作・構文検証・テスト用スクリプト
 ├── jsconfig.json                       # JS 開発用エディタ設定
-└── spreadsheet/                        # スプレッドシート側 GAS プロジェクト
+└── src/                                # GAS プロジェクト（clasp rootDir）
     ├── .clasp.json                     # clasp 設定ファイル
     ├── .claspignore                    # clasp 除外設定
     ├── appsscript.json                 # GAS マニフェスト (Webアプリ設定含む)
@@ -82,17 +82,17 @@ API 入出力・バッチ抽出条件・Discord 通知仕様・トリガー設�
 ### 方法 A: ローカル開発環境での設定 (推奨)
 
 1. **設定ファイルの作成**  
-   `config.local.example.js` をコピーして `spreadsheet/config.local.js` を作成します（`.gitignore` により Git コミット対象外）。
+   `config.local.example.js` をコピーして `src/config.local.js` を作成します（`.gitignore` により Git コミット対象外）。
    ```bash
-   cp config.local.example.js spreadsheet/config.local.js
+   cp config.local.example.js src/config.local.js
    ```
 
 2. **設定値の入力**  
-   作成した `spreadsheet/config.local.js` に実際の URL や ID を設定します。各キーの意味は下の「スクリプトのプロパティ」表を参照してください。
+   作成した `src/config.local.js` に実際の URL や ID を設定します。各キーの意味は下の「スクリプトのプロパティ」表を参照してください。
 
 ### 方法 B: GAS 本番環境での設定 (スクリプトのプロパティ)
 
-GAS エディタの **`⚙️ プロジェクトの設定 > スクリプトのプロパティ`** に以下を登録します（対応定数は `spreadsheet/shared/Config.js` を参照）。
+GAS エディタの **`⚙️ プロジェクトの設定 > スクリプトのプロパティ`** に以下を登録します（対応定数は `src/shared/Config.js` を参照）。
 
 | プロパティ名 (キー) | 必須 | 説明 | 設定例 |
 | :--- | :---: | :--- | :--- |
@@ -115,7 +115,7 @@ GAS エディタの **`⚙️ プロジェクトの設定 > スクリプトの�
 `.github/workflows/deploy.yml` により、PR 検証（CI）と `main` マージ時の自動デプロイ（CD）を運用しています。
 
 - **PR 作成・コミット時 (CI)**: `npm run lint` および `npm test` を実行（デプロイなし）。
-- **`main` マージ時 (CD)**: `spreadsheet/` または `package*.json` の変更を検知し、`clasp push --force` を実行。`WEBAPP_DEPLOYMENT_ID` が設定されている場合は `clasp deploy` で Webアプリバージョンも自動更新します。
+- **`main` マージ時 (CD)**: `src/` または `package*.json` の変更を検知し、`clasp push --force` を実行。`WEBAPP_DEPLOYMENT_ID` が設定されている場合は `clasp deploy` で Webアプリバージョンも自動更新します。
 
 ### 必要な GitHub Secrets
 
@@ -131,7 +131,7 @@ GAS エディタの **`⚙️ プロジェクトの設定 > スクリプトの�
 ## 🛠️ ローカル開発コマンド (`npm scripts`)
 
 ```bash
-# 構文チェック (spreadsheet/ 配下の全 .js を node --check 検証)
+# 構文チェック (src/ 配下の全 .js を node --check 検証)
 npm run lint
 
 # 単体テスト (Vitest)

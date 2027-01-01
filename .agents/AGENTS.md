@@ -20,10 +20,10 @@
 ## 2. 設計原則とコード生成制約
 
 ### 2.1 レイヤー分離とオーケストレーションの徹底
-- `spreadsheet/interface/NotificationBatch.js` や `spreadsheet/interface/WebApp.js` では、**「データ取得」「処理呼出（委譲）」「レスポンス / ログ制御」のみ** を記述する。
+- `src/interface/NotificationBatch.js` や `src/interface/WebApp.js` では、**「データ取得」「処理呼出（委譲）」「レスポンス / ログ制御」のみ** を記述する。
 - バッチ処理関数内に、直接 Discord メッセージの Markdown を長文連結したり、スプレッドシートの生データを加工するロジックを混在させてはならない。
 
-### 2.2 定期通知バッチ (`spreadsheet/interface/NotificationBatch.js`) のコーディング規約
+### 2.2 定期通知バッチ (`src/interface/NotificationBatch.js`) のコーディング規約
 1. **オーケストレーション層の単一責任原則**:
    - メイン関数内で以下を行ってはならない：
      - メッセージ（Discord Embed）の組み立てや文字列整形
@@ -38,13 +38,13 @@
    - サービス層間で受け渡すデータは生配列ではなく、DTO オブジェクト（またはその配列）として扱う。
 
 ### 2.3 データアクセス層の完全カプセル化
-- `MASTER_COL` は `spreadsheet/infrastructure/EventRepository.js` 内、`APPLY_COL` は `spreadsheet/infrastructure/ApplicationRepository.js` 内に閉じた定数とする。他ファイル（リポジトリ間を含む）から直接参照してはならない。
+- `MASTER_COL` は `src/infrastructure/EventRepository.js` 内、`APPLY_COL` は `src/infrastructure/ApplicationRepository.js` 内に閉じた定数とする。他ファイル（リポジトリ間を含む）から直接参照してはならない。
 - リポジトリ同士の参照・同期はカプセル化されたメソッド（`EventRepository.findEventBrandAndName`、`ApplicationRepository.syncParentEventInfo` 等）経由で行う。
 - 呼び出し側は配列インデックス（`row[0]` 等）を直接参照せず、必ずリポジトリから返却される DTO を扱う。
 
 ### 2.4 DTO / Parameter Object パターンと型定義
 - 3 つ以上の引数や省略可能オプションを持つ関数・メソッドは、単一のオブジェクト引数形式で受け取り、JSDoc コメントを付与する。
-- 主要な DTO 構造（`EventDto`, `ApplicationDto`, `DiscordChannelOption`, `RemindConfigDto` 等）は `spreadsheet/shared/Types.js` に `@typedef` として集約し、各ファイルから型名を参照する。
+- 主要な DTO 構造（`EventDto`, `ApplicationDto`, `DiscordChannelOption`, `RemindConfigDto` 等）は `src/shared/Types.js` に `@typedef` として集約し、各ファイルから型名を参照する。
 
 ### 2.5 マジックナンバー・直インデックスの禁止
 - シートの列番号や設定値は直接数値で記述せず、内部定数やオブジェクト定数を経由する。
@@ -78,7 +78,7 @@
 - `calendarEventId` や `discordChannelId` 等の外部リソース ID を動的作成した場合は、成功直後に必ずスプレッドシートへ書き戻す。
 
 ### 2.13 配置基準と GAS グローバル制約
-- **配置基準**（`spreadsheet/` 配下 5 ディレクトリ）:
+- **配置基準**（`src/` 配下 5 ディレクトリ）:
   - `shared/Utilities.js`: 外部 API・業務ドメインに依存しない純粋関数、基礎検証、エラーログ、共通シート取得・採番。
   - `domain/DomainRules.js`: ステータス計算、定期バッチ抽出判定、Discord チャンネルオプション規則。
   - `domain/EventMatching.js`: イベント・申込の重複照合、日付範囲判定、照合用正規化。
@@ -97,12 +97,12 @@
 
 ### 3.1 機密情報の直接記述の禁止
 - Discord Webhook URL、スプレッドシート ID、カレンダー ID、API トークン等の機密情報はソースコードにハードコードしない。
-- **ローカル環境**: `spreadsheet/config.local.js` で定義する（`.gitignore` 対象）。
+- **ローカル環境**: `src/config.local.js` で定義する（`.gitignore` 対象）。
 - **本番環境 (GAS)**: スクリプトのプロパティ（`PropertiesService.getScriptProperties()`）から取得する。
 
 ### 3.2 Git 管理対象外ファイル
 - 以下は絶対に Git にコミットしない：
-  - `config.local.js`（ルートおよび `spreadsheet/config.local.js`）
+  - `config.local.js`（ルートおよび `src/config.local.js`）
   - `.clasprc.json`
   - `node_modules/`
 

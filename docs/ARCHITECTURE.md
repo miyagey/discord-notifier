@@ -9,7 +9,7 @@
 
 ## 1. 全体レイヤー構造 & モジュール依存関係
 
-`spreadsheet/` 配下は、責務の混在を防ぎ高い保守性を維持するため、以下の 5 ディレクトリ構成（`interface` / `application` / `domain` / `infrastructure` / `shared`）と外部連携リソースで設計されています。
+`src/` 配下は、責務の混在を防ぎ高い保守性を維持するため、以下の 5 ディレクトリ構成（`interface` / `application` / `domain` / `infrastructure` / `shared`）と外部連携リソースで設計されています。
 
 ```mermaid
 flowchart TD
@@ -113,7 +113,7 @@ flowchart TD
 
 ### 2.3 DTO / Parameter Object パターンと型定義
 - 3 つ以上の引数や省略可能オプションを持つ関数・メソッドは、単一のオブジェクト引数形式で受け取る。
-- 主要 DTO スキーマは `spreadsheet/shared/Types.js` に JSDoc `@typedef` として集約し、各ファイルは型名を参照して記述の重複を防ぐ。
+- 主要 DTO スキーマは `src/shared/Types.js` に JSDoc `@typedef` として集約し、各ファイルは型名を参照して記述の重複を防ぐ。
 
 ### 2.4 オーケストレーション層の一本道フロー
 - `NotificationBatch.js` のメイン関数では `if (items.length === 0) return;` のような早期リターンを行わず、0 件時のログ出力・スキップ処理は呼び出し先のサービス層に委譲する。

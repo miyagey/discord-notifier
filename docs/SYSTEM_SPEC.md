@@ -109,13 +109,13 @@ flowchart TB
 
 ---
 
-## 3. Webアプリ仕様 (`spreadsheet/interface/WebApp.js`)
+## 3. Webアプリ仕様 (`src/interface/WebApp.js`)
 
 Google Apps Script の Webアプリ機能（`HtmlService`）を用いた Single Page Application (SPA) です。
 
 ### 3.1 構成とアクセス
 - **エントリーポイント**: `doGet(e)` / `doPost(e)`
-- **フロントエンド**: `spreadsheet/interface/index.html`（Glassmorphism UI / モバイルファースト / 単一ファイル構成）
+- **フロントエンド**: `src/interface/index.html`（Glassmorphism UI / モバイルファースト / 単一ファイル構成）
 - **公開URL**: `WEBAPP_URL`（Cloudflare 経由の短縮ドメイン等）
 
 ### 3.2 サーバー側 RPC API インターフェース
@@ -130,7 +130,7 @@ Google Apps Script の Webアプリ機能（`HtmlService`）を用いた Single 
 | `createApplication(data)` | `{ eventId, brand, eventName, applyName, startDatetime, endDatetime, resultDatetime, payEndDatetime, method }` | `{ success, applyId }` | 申込新規登録。Discord 通知（`WEBHOOK_APPLY`）を実行 |
 | `updateApplication(data)` | `{ id, eventId, applyName, startDatetime, endDatetime, resultDatetime, payEndDatetime, method }` | `{ success }` | 申込情報更新（数式列は維持） |
 
-### 3.3 フロントエンド表示・アーカイブ仕様 (`spreadsheet/interface/index.html`)
+### 3.3 フロントエンド表示・アーカイブ仕様 (`src/interface/index.html`)
 
 - **ファーストビューとアーカイブの分離**:
   - イベント終了（または申込締切）から 90 日以上経過した過去データは、ファーストビュー（通常タブ）の一覧から自動除外して一覧性を維持。
@@ -146,7 +146,7 @@ Google Apps Script の Webアプリ機能（`HtmlService`）を用いた Single 
   - 新規登録・編集フォームともに「保存すると」欄で保存時の動作（登録／更新・カレンダー同期・Discord チャンネルの扱い、編集時は Discord チャンネル名が変更されないこと）を表示。
   - 編集保存後はカレンダー同期結果（同期完了・再作成・同期失敗）をトーストで通知。
 
-### 3.4 外部取込 API 仕様 (`doPost` / `spreadsheet/application/ImportService.js`)
+### 3.4 外部取込 API 仕様 (`doPost` / `src/application/ImportService.js`)
 
 外部の監視エージェントから JSON リクエストでイベント・申込を一括登録する HTTP POST エンドポイントです（ハイブリッド方式）。
 
@@ -178,7 +178,7 @@ Google Apps Script の Webアプリ機能（`HtmlService`）を用いた Single 
 
 ---
 
-## 4. 定期通知バッチ & トリガー仕様 (`spreadsheet/interface/NotificationBatch.js`)
+## 4. 定期通知バッチ & トリガー仕様 (`src/interface/NotificationBatch.js`)
 
 GAS エディタの「トリガー」（時間主導型）から定期実行されるバッチ処理群です。
 
@@ -193,7 +193,7 @@ GAS エディタの「トリガー」（時間主導型）から定期実行さ�
 
 ### 4.2 Google カレンダー登録・メンテナンス仕様
 - **登録タイトル形式**: Webアプリ (`createEvent`) および定期バッチ (`registerEventsToCalendar`) から Google カレンダーへ新規登録される予定タイトルは、`【ブランド名】イベント名(システム登録)` 形式で登録されます（末尾に `(システム登録)` を自動付与、二重付与は防止）。
-- **既存予定メンテナンス (`spreadsheet/shared/Maintenance.js`)**:
+- **既存予定メンテナンス (`src/shared/Maintenance.js`)**:
   - `migrateCalendarEventTitles()`: スプレッドシート上にカレンダー ID が登録されている全イベントを対象に、Google カレンダー上の予定タイトル末尾に `(システム登録)` が未付与のもののみ追記更新する手動実行用スクリプトです（冪等性を持ち、付与済みの予定や見つからない予定は安全にスキップします）。
 
 ---
