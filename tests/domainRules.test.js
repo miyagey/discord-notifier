@@ -95,7 +95,7 @@ describe('DomainRules.js (抽出判定条件) の単体テスト', () => {
       expect(isDeadlineRemindTarget({
         id: 'AP-001',
         applyName: 'CD先行抽選',
-        endDate: '2026-11-10T23:59:00+09:00'
+        endDatetime: '2026-11-10T23:59:00+09:00'
       }, baseDate)).toBe(true);
     });
 
@@ -103,13 +103,13 @@ describe('DomainRules.js (抽出判定条件) の単体テスト', () => {
       expect(isDeadlineRemindTarget({
         id: 'AP-002',
         applyName: '一般先着',
-        endDate: '2026-11-10T23:59:00+09:00'
+        endDatetime: '2026-11-10T23:59:00+09:00'
       }, baseDate)).toBe(false);
 
       expect(isDeadlineRemindTarget({
         id: 'AP-003',
         applyName: '公式リセール',
-        endDate: '2026-11-10T23:59:00+09:00'
+        endDatetime: '2026-11-10T23:59:00+09:00'
       }, baseDate)).toBe(false);
     });
 
@@ -117,17 +117,17 @@ describe('DomainRules.js (抽出判定条件) の単体テスト', () => {
       expect(isDeadlineRemindTarget({
         id: 'AP-004',
         applyName: 'CD先行抽選',
-        endDate: '2026-11-10T10:00:00+09:00'
+        endDatetime: '2026-11-10T10:00:00+09:00'
       }, baseDate)).toBe(false);
 
       expect(isDeadlineRemindTarget({
         id: 'AP-005',
         applyName: 'CD先行抽選',
-        endDate: '2026-11-11T23:59:00+09:00'
+        endDatetime: '2026-11-11T23:59:00+09:00'
       }, baseDate)).toBe(false);
 
-      expect(isDeadlineRemindTarget({ id: '', applyName: 'CD先行', endDate: '2026-11-10T23:59:00+09:00' }, baseDate)).toBe(false);
-      expect(isDeadlineRemindTarget({ id: 'AP-006', applyName: 'CD先行', endDate: '' }, baseDate)).toBe(false);
+      expect(isDeadlineRemindTarget({ id: '', applyName: 'CD先行', endDatetime: '2026-11-10T23:59:00+09:00' }, baseDate)).toBe(false);
+      expect(isDeadlineRemindTarget({ id: 'AP-006', applyName: 'CD先行', endDatetime: '' }, baseDate)).toBe(false);
       expect(isDeadlineRemindTarget(null, baseDate)).toBe(false);
     });
   });
@@ -137,7 +137,7 @@ describe('DomainRules.js (抽出判定条件) の単体テスト', () => {
       expect(isFirstComeRemindTarget({
         id: 'AP-010',
         applyName: '一般先着受付',
-        startDate: '2026-11-11T12:00:00+09:00'
+        startDatetime: '2026-11-11T12:00:00+09:00'
       }, baseDate)).toBe(true);
     });
 
@@ -145,22 +145,22 @@ describe('DomainRules.js (抽出判定条件) の単体テスト', () => {
       expect(isFirstComeRemindTarget({
         id: 'AP-011',
         applyName: 'CD先行抽選',
-        startDate: '2026-11-11T12:00:00+09:00'
+        startDatetime: '2026-11-11T12:00:00+09:00'
       }, baseDate)).toBe(false);
 
       expect(isFirstComeRemindTarget({
         id: 'AP-012',
         applyName: '一般先着',
-        startDate: '2026-11-10T12:00:00+09:00'
+        startDatetime: '2026-11-10T12:00:00+09:00'
       }, baseDate)).toBe(false);
 
       expect(isFirstComeRemindTarget({
         id: 'AP-013',
         applyName: '一般先着',
-        startDate: '2026-11-12T12:00:00+09:00'
+        startDatetime: '2026-11-12T12:00:00+09:00'
       }, baseDate)).toBe(false);
 
-      expect(isFirstComeRemindTarget({ id: 'AP-014', applyName: '一般先着', startDate: null }, baseDate)).toBe(false);
+      expect(isFirstComeRemindTarget({ id: 'AP-014', applyName: '一般先着', startDatetime: null }, baseDate)).toBe(false);
       expect(isFirstComeRemindTarget(null, baseDate)).toBe(false);
     });
   });
@@ -170,22 +170,22 @@ describe('DomainRules.js (抽出判定条件) の単体テスト', () => {
       expect(isResaleRemindTarget({
         id: 'AP-020',
         applyName: '公式リセール',
-        startDate: '2026-11-10T12:00:00+09:00',
-        endDate: '2026-11-15T23:59:00+09:00'
+        startDatetime: '2026-11-10T12:00:00+09:00',
+        endDatetime: '2026-11-15T23:59:00+09:00'
       }, baseDate)).toBe(true);
 
       expect(isResaleRemindTarget({
         id: 'AP-021',
         applyName: '公式リセール',
-        startDate: '2026-11-05T12:00:00+09:00',
-        endDate: '2026-11-15T23:59:00+09:00'
+        startDatetime: '2026-11-05T12:00:00+09:00',
+        endDatetime: '2026-11-15T23:59:00+09:00'
       }, baseDate)).toBe(true);
 
       expect(isResaleRemindTarget({
         id: 'AP-022',
         applyName: '公式リセール',
-        startDate: '2026-11-05T12:00:00+09:00',
-        endDate: '2026-11-10T09:00:00+09:00'
+        startDatetime: '2026-11-05T12:00:00+09:00',
+        endDatetime: '2026-11-10T09:00:00+09:00'
       }, baseDate)).toBe(true);
     });
 
@@ -193,29 +193,29 @@ describe('DomainRules.js (抽出判定条件) の単体テスト', () => {
       expect(isResaleRemindTarget({
         id: 'AP-023',
         applyName: '一般先着',
-        startDate: '2026-11-05T12:00:00+09:00',
-        endDate: '2026-11-15T23:59:00+09:00'
+        startDatetime: '2026-11-05T12:00:00+09:00',
+        endDatetime: '2026-11-15T23:59:00+09:00'
       }, baseDate)).toBe(false);
 
       expect(isResaleRemindTarget({
         id: 'AP-024',
         applyName: '公式リセール',
-        startDate: '2026-11-11T12:00:00+09:00',
-        endDate: '2026-11-15T23:59:00+09:00'
+        startDatetime: '2026-11-11T12:00:00+09:00',
+        endDatetime: '2026-11-15T23:59:00+09:00'
       }, baseDate)).toBe(false);
 
       expect(isResaleRemindTarget({
         id: 'AP-025',
         applyName: '公式リセール',
-        startDate: '2026-11-05T12:00:00+09:00',
-        endDate: '2026-11-09T23:59:00+09:00'
+        startDatetime: '2026-11-05T12:00:00+09:00',
+        endDatetime: '2026-11-09T23:59:00+09:00'
       }, baseDate)).toBe(false);
 
       expect(isResaleRemindTarget({
         id: 'AP-026',
         applyName: '公式リセール',
-        startDate: '2026-11-05T12:00:00+09:00',
-        endDate: ''
+        startDatetime: '2026-11-05T12:00:00+09:00',
+        endDatetime: ''
       }, baseDate)).toBe(false);
     });
   });
@@ -224,22 +224,22 @@ describe('DomainRules.js (抽出判定条件) の単体テスト', () => {
     it('本日入金締切かつ基準時刻より後の申込に true を返すこと（先着・リセールも対象）', () => {
       expect(isPaymentRemindTarget({
         id: 'AP-030',
-        payEndDate: '2026-11-10T21:00:00+09:00'
+        payEndDatetime: '2026-11-10T21:00:00+09:00'
       }, baseDate)).toBe(true);
     });
 
     it('入金締切時刻が基準時刻以前・別日・欠損時は false を返すこと', () => {
       expect(isPaymentRemindTarget({
         id: 'AP-031',
-        payEndDate: '2026-11-10T10:00:00+09:00'
+        payEndDatetime: '2026-11-10T10:00:00+09:00'
       }, baseDate)).toBe(false);
 
       expect(isPaymentRemindTarget({
         id: 'AP-032',
-        payEndDate: '2026-11-11T21:00:00+09:00'
+        payEndDatetime: '2026-11-11T21:00:00+09:00'
       }, baseDate)).toBe(false);
 
-      expect(isPaymentRemindTarget({ id: 'AP-033', payEndDate: '' }, baseDate)).toBe(false);
+      expect(isPaymentRemindTarget({ id: 'AP-033', payEndDatetime: '' }, baseDate)).toBe(false);
       expect(isPaymentRemindTarget(null, baseDate)).toBe(false);
     });
   });

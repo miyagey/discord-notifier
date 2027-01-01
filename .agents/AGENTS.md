@@ -60,7 +60,7 @@
 
 ### 2.8 テスト適用範囲
 - オーケストレーション層（`NotificationBatch.js` のメイン関数等）に対する単体テストは作成しない。
-- 単体テスト（Vitest）は `Utilities.js`、`DomainRules.js`、`EventMatching.js`、`DiscordFormatter.js`、`DiscordClient.js`、`CalendarClient.js`、`EventRegistrationService.js`、`ImportApi.js`、`EventRepository.js`、`ApplicationRepository.js` に集中して作成する。
+- 単体テスト（Vitest）は `Utilities.js`、`DomainRules.js`、`EventMatching.js`、`DiscordFormatter.js`、`DiscordClient.js`、`CalendarClient.js`、`EventRegistrationService.js`、`ImportService.js`、`EventRepository.js`、`ApplicationRepository.js` に集中して作成する。
 
 ### 2.9 ドキュメント自動更新手順
 - コード変更・リファクタリングを実施した場合は、必ず対になる `docs/ARCHITECTURE.md` または `docs/SYSTEM_SPEC.md`（必要に応じて `README.md`）を同時に更新する。

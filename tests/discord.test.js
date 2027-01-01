@@ -306,13 +306,11 @@ describe('DiscordClient.js (フォーマッター・メッセージ生成) の�
     it('FIRST_COME の getTimeStr で「から」が適切に補完されること', () => {
       const getTimeStr = DiscordFormatter.REMIND_CONFIGS.FIRST_COME.getTimeStr;
       expect(getTimeStr({ startDatetime: '12:00' })).toBe('12:00から');
-      expect(getTimeStr({ timeStr: '12:00から' })).toBe('12:00から');
     });
 
     it('RESALE の getTimeStr で「まで」が適切に補完されること', () => {
       const getTimeStr = DiscordFormatter.REMIND_CONFIGS.RESALE.getTimeStr;
       expect(getTimeStr({ endDatetime: '23:59' })).toBe('23:59まで');
-      expect(getTimeStr({ deadlineStr: '23:59まで' })).toBe('23:59まで');
     });
 
     it('各リマインド種別に適切なカラーコードが設定されていること', () => {
@@ -351,25 +349,6 @@ describe('DiscordClient.js (フォーマッター・メッセージ生成) の�
       });
     });
 
-    it('getBrandColor が定義されている場合はブランドカラーを優先すること', () => {
-      testContext.getBrandColor = (brand) => (brand === '学マス' ? 0xffd700 : null);
-
-      const item = {
-        brand: '学マス',
-        eventName: '初星公演',
-        applyName: '先行'
-      };
-
-      const embed = DiscordFormatter.formatRemindEmbed(item, {
-        timeLabel: '締切時刻',
-        timeStr: '23:59まで',
-        color: 0xe67e22
-      });
-
-      expect(embed.color).toBe(0xffd700);
-
-      delete testContext.getBrandColor;
-    });
 
     it('申込方法がURL以外（テキスト）の場合はそのままフィールドに表示され、embed.url は設定されないこと', () => {
       const item = {
@@ -825,7 +804,7 @@ describe('DiscordClient.js (フォーマッター・メッセージ生成) の�
       const eventData = {
         id: 'EV-002',
         brand: 'シャニ',
-        displayName: '283 Production LIVE',
+        eventName: '283 Production LIVE',
         dateStr: '2027-04-01 〜 2027-04-02',
         location: '幕張メッセ',
         description: '特記事項メモ'

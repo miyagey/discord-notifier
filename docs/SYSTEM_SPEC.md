@@ -146,7 +146,7 @@ Google Apps Script の Webアプリ機能（`HtmlService`）を用いた Single 
   - 新規登録・編集フォームともに「保存すると」欄で保存時の動作（登録／更新・カレンダー同期・Discord チャンネルの扱い、編集時は Discord チャンネル名が変更されないこと）を表示。
   - 編集保存後はカレンダー同期結果（同期完了・再作成・同期失敗）をトーストで通知。
 
-### 3.4 外部取込 API 仕様 (`doPost` / `spreadsheet/application/ImportApi.js`)
+### 3.4 外部取込 API 仕様 (`doPost` / `spreadsheet/application/ImportService.js`)
 
 外部の監視エージェントから JSON リクエストでイベント・申込を一括登録する HTTP POST エンドポイントです（ハイブリッド方式）。
 

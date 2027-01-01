@@ -20,7 +20,7 @@ flowchart TD
     end
 
     subgraph ApplicationLayer ["2. application/ (ユースケース・取込制御)"]
-        ImportService["ImportService (ImportApi.js)<br>認証 / 検証 / ポリシー分岐 / 排他制御"]
+        ImportService["ImportService<br><br>認証 / 検証 / ポリシー分岐 / 排他制御"]
         EventReg["EventRegistrationService<br>(EventRegistrationService.js)<br>登録・更新同期 / 警告集約"]
     end
 
@@ -93,7 +93,7 @@ flowchart TD
 | レイヤー | ファイル / 主要オブジェクト | 責務・役割 |
 | :--- | :--- | :--- |
 | **`interface/`** | `NotificationBatch.js`<br>`WebApp.js`<br>`index.html` | 外部からの入口と高レベルなフロー制御に専念する。<br>・`NotificationBatch.js`: 定期トリガー用メイン関数（一本道フロー、ガード節なし）。<br>・`WebApp.js`: `doGet` / `doPost` およびフロントエンド向け RPC API（外部取込 API の認証は `ImportService.handleUpsertEventApplications` に集約）。<br>・`index.html`: 単一ファイル構成の SPA UI（GAS `HtmlService` テンプレート変数 `initialData` の注入およびローカル単独プレビュー両対応のため分割しない）。 |
-| **`application/`** | `EventRegistrationService.js` (`EventRegistrationService`)<br>`ImportApi.js` (`ImportService`) | ユースケースのオーケストレーションを担当する。<br>・`EventRegistrationService`: Web UI と外部取込 API で共通利用する登録・更新フローを一元化（`registerEvent` / `updateEvent` / `syncUnregisteredCalendarEvents` / `registerApplication`）。シート登録後の外部連携失敗は警告 (`warnings`) として継続する。<br>・`ImportService`: 外部取込リクエストのトークン認証・入力検証・ポリシー分岐（`require_approval` / `create` / `skip`）・`LockService` 排他制御・レスポンス整形を担当し、実登録を `EventRegistrationService` へ委譲する。 |
+| **`application/`** | `EventRegistrationService.js` (`EventRegistrationService`)<br>`ImportService.js` (`ImportService`) | ユースケースのオーケストレーションを担当する。<br>・`EventRegistrationService`: Web UI と外部取込 API で共通利用する登録・更新フローを一元化（`registerEvent` / `updateEvent` / `syncUnregisteredCalendarEvents` / `registerApplication`）。シート登録後の外部連携失敗は警告 (`warnings`) として継続する。<br>・`ImportService`: 外部取込リクエストのトークン認証・入力検証・ポリシー分岐（`require_approval` / `create` / `skip`）・`LockService` 排他制御・レスポンス整形を担当し、実登録を `EventRegistrationService` へ委譲する。 |
 | **`domain/`** | `DomainRules.js`<br>`EventMatching.js` | 外部 API に依存しない純粋な業務ルールを担当する。<br>・`DomainRules.js`: ステータス計算、リマインド抽出判定、Discord チャンネルオプション規則（`DISCORD_CHANNEL_MODES` 等）。<br>・`EventMatching.js`: イベント重複判定（`matchExistingEvent`）、申込分類（`classifyApplications`）、日付範囲判定、照合用正規化。 |
 | **`infrastructure/`** | `EventRepository.js` (`EventRepository`)<br>`ApplicationRepository.js` (`ApplicationRepository`)<br>`CalendarClient.js` (`CalendarClient`)<br>`DiscordClient.js` (`DiscordClient`)<br>`DiscordFormatter.js` (`DiscordFormatter`) | 外部リソース操作・永続化・通知整形を担当する。<br>・`EventRepository`: 「イベントマスター」シート操作と `MASTER_COL` の完全隠蔽。他リポジトリ向けには `findEventBrandAndName` のみ公開。行番号指定のカレンダーID更新は `updateCalendarEventIdByRow`、ID指定の更新は `updateCalendarEventId` / `updateDiscordChannelId`（内部で `updateFieldByEventId` を共有）。<br>・`ApplicationRepository`: 「申し込み管理」シート操作と `APPLY_COL` の完全隠蔽。リマインド抽出は内部ヘルパー `fetchFilteredApplyItems` に集約。親イベント更新同期は `syncParentEventInfo` で提供。<br>・`CalendarClient`: Google カレンダー予定作成・同期・再作成・翌日予定取得・既存予定サフィックス移行。<br>・`DiscordClient`: Webhook 送信（429 リトライ・10 Embed 分割）、Bot REST API 汎用クライアント（`fetchDiscordApi`）、チャンネル作成・サニタイズ、OGP 画像取得。<br>・`DiscordFormatter`: 設定駆動の `REMIND_CONFIGS` および Embed 整形（I/O を持たない純粋層）。 |
 | **`shared/`** | `Config.js`<br>`Types.js`<br>`Utilities.js`<br>`Maintenance.js` | 横断利用する基盤および手動メンテナンス用エントリーポイント。<br>・`Config.js`: `config.local.js` または Script Properties からの設定値取得。<br>・`Types.js`: JSDoc `@typedef` による DTO 型スキーマの一元管理。<br>・`Utilities.js`: 日付整形、タイトル整形、HTML除去、URL抽出、基礎バリデーション、数式インジェクション対策、エラーログ、スプレッドシート取得 (`getSpreadsheet`)、連番採番 (`generateNextId`)。<br>・`Maintenance.js`: 手動実行用データ移行スクリプト（`migrateCalendarEventTitles`）。 |
@@ -122,6 +122,12 @@ flowchart TD
 ### 2.5 トップダウン配置 & GAS グローバル制約
 - 各ファイルは「公開エントリーポイント（上部）→ 業務固有ヘルパー・設定（中盤）→ 低レベルヘルパー・基底 I/O（末尾）」の順で記述する。
 - 新規ファイルのトップレベルでは他ファイルの定数を参照せず、関数内または getter 内で参照する（`DiscordFormatter.REMIND_CONFIGS` など）。
+
+### 2.6 命名規約
+- ファイル名とオブジェクト名を一致させる（例: `ImportService.js` / `ImportService`）。
+- 取得系メソッドは、DTO・行データの取得を `fetch*`（リポジトリ）、基盤リソースや外部 API の取得を `get*`（シート取得・カレンダー取得）とする。
+- 通知系メソッドは、公開用途の通知イベントを `notify*`、低レベル送信を `send*` とする。
+- リポジトリの行単位更新は `update*Row` とし、追加（`insert*`）と区別する。
 
 ---
 

@@ -94,7 +94,7 @@ const ApplicationRepository = {
       brand: item.brand,
       eventName: item.eventName,
       applyName: item.applyName,
-      endDatetime: formatDateJST(item.endDate, "yyyy-MM-dd HH:mm"),
+      endDatetime: formatDateJST(item.endDatetime, "yyyy-MM-dd HH:mm"),
       method: item.method
     }));
   },
@@ -111,7 +111,7 @@ const ApplicationRepository = {
       brand: item.brand,
       eventName: item.eventName,
       applyName: item.applyName,
-      startDatetime: formatDateJST(item.startDate, "yyyy-MM-dd HH:mm"),
+      startDatetime: formatDateJST(item.startDatetime, "yyyy-MM-dd HH:mm"),
       method: item.method
     }));
   },
@@ -128,7 +128,7 @@ const ApplicationRepository = {
       brand: item.brand,
       eventName: item.eventName,
       applyName: item.applyName,
-      endDatetime: formatDateJST(item.endDate, "yyyy-MM-dd HH:mm"),
+      endDatetime: formatDateJST(item.endDatetime, "yyyy-MM-dd HH:mm"),
       method: item.method
     }));
   },
@@ -145,7 +145,7 @@ const ApplicationRepository = {
       brand: item.brand,
       eventName: item.eventName,
       applyName: item.applyName,
-      payEndDatetime: formatDateJST(item.payEndDate, "yyyy-MM-dd HH:mm"),
+      payEndDatetime: formatDateJST(item.payEndDatetime, "yyyy-MM-dd HH:mm"),
       method: item.method
     }));
   },
@@ -258,7 +258,7 @@ const ApplicationRepository = {
    * @returns {ApplicationDto[]}
    */
   fetchFilteredApplyItems(baseDate, predicate, mapItem) {
-    const applyData = this.getApplyData();
+    const applyData = this.fetchApplyData();
     if (applyData.length <= 1) return [];
 
     return applyData
@@ -311,9 +311,9 @@ const ApplicationRepository = {
       brand: String(row[APPLY_COL.BRAND] || '').trim(),
       eventName: String(row[APPLY_COL.EVENT_NAME] || '').trim(),
       applyName: row[APPLY_COL.APPLY_NAME] || '',
-      startDate: row[APPLY_COL.START_DATE],
-      endDate: row[APPLY_COL.END_DATE],
-      payEndDate: row[APPLY_COL.PAY_END_DATE],
+      startDatetime: row[APPLY_COL.START_DATE],
+      endDatetime: row[APPLY_COL.END_DATE],
+      payEndDatetime: row[APPLY_COL.PAY_END_DATE],
       method: row[APPLY_COL.APPLY_METHOD] || ''
     };
   },
@@ -322,7 +322,7 @@ const ApplicationRepository = {
    * 「申し込み管理」シートの全行データを取得
    * @returns {Array<Array<any>>}
    */
-  getApplyData() {
+  fetchApplyData() {
     const sheet = this.getApplySheet();
     return sheet ? sheet.getDataRange().getValues() : [];
   }

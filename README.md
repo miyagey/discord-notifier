@@ -46,7 +46,7 @@ Google Apps Script (GAS) を活用し、チケット申込・イベントスケ�
     │   └── index.html                  # Webアプリ SPA UI（単一ファイル構成）
     ├── application/                    # アプリケーション層
     │   ├── EventRegistrationService.js # イベント・申込の登録/更新ユースケース
-    │   └── ImportApi.js                # ImportService: 外部取込 HTTP POST API
+    │   └── ImportService.js                # ImportService: 外部取込 HTTP POST API
     ├── domain/                         # ドメイン層 (純粋ロジック)
     │   ├── DomainRules.js              # ステータス計算・チャンネル規則・抽出判定
     │   └── EventMatching.js            # 重複判定・照合用正規化・日付範囲判定

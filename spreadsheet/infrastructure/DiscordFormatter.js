@@ -24,7 +24,7 @@ const DiscordFormatter = {
         withFooter: true,
         timeLabel: "締切時刻",
         getTimeStr: (item) => {
-          const time = item.endDatetime || item.timeStr || "";
+          const time = item.endDatetime || "";
           return time && !time.includes("まで") ? `${time}まで` : time;
         }
       },
@@ -35,7 +35,7 @@ const DiscordFormatter = {
         withFooter: false,
         timeLabel: "開始日時",
         getTimeStr: (item) => {
-          const time = item.startDatetime || item.timeStr || "";
+          const time = item.startDatetime || "";
           return time && !time.includes("から") ? `${time}から` : time;
         }
       },
@@ -46,7 +46,7 @@ const DiscordFormatter = {
         withFooter: false,
         timeLabel: "締切日時",
         getTimeStr: (item) => {
-          const time = item.endDatetime || item.deadlineStr || item.timeStr || "";
+          const time = item.endDatetime || "";
           return time && !time.includes("まで") ? `${time}まで` : time;
         }
       },
@@ -58,7 +58,7 @@ const DiscordFormatter = {
         withFooter: false,
         timeLabel: "入金締切",
         getTimeStr: (item) => {
-          const time = item.payEndDatetime || item.timeStr || "";
+          const time = item.payEndDatetime || "";
           return time && !time.includes("まで") ? `${time}まで` : time;
         }
       }
@@ -79,7 +79,7 @@ const DiscordFormatter = {
     const title = formatBrandEventTitle(item.brand, item.eventName || "");
     const applyName = item.applyName || "未指定";
     const method = item.method || "";
-    const embedColor = (typeof getBrandColor === 'function' ? getBrandColor(item.brand) : null) || color;
+    const embedColor = color;
 
     const fields = [
       { name: "受付区分", value: applyName, inline: true }
@@ -154,7 +154,7 @@ const DiscordFormatter = {
     const location = event.location || "";
     const rawDescription = event.description || "";
     const cleanedDesc = cleanDescriptionText(rawDescription);
-    const embedColor = (typeof getBrandColor === 'function' ? getBrandColor(event.brand) : null) || 0x3498db;
+    const embedColor = 0x3498db;
 
     const fields = [
       { name: "期間", value: periodStr, inline: true }
@@ -187,13 +187,12 @@ const DiscordFormatter = {
 
   /**
    * 新規作成イベントチャンネル向け初回メッセージ Embed を生成する
-   * @param {EventDto} event - イベントDTO（dateStr / displayName を任意で含む）
+   * @param {EventDto} event - イベントDTO（dateStr を任意で含む）
    * @returns {Object} Discord Embed オブジェクト
    */
   formatFirstMessageEmbed(event) {
-    const eventName = event.eventName || event.displayName || "未定";
-    // ブランドに応じた枠線カラーの判定
-    const embedColor = typeof getBrandColor === 'function' ? getBrandColor(event.brand) : 0x3498db;
+    const eventName = event.eventName || "未定";
+    const embedColor = 0x3498db;
 
     return {
       title: `🎉 ${eventName}`,
