@@ -13,8 +13,12 @@ Google Apps Script (GAS) を活用し、チケット申込・イベントスケ�
 | **[`README.md`](README.md)** | **開発者向け（本ドキュメント）**: 環境構築、クレデンシャル設定、clasp / npm コマンド、CI/CD 手順 |
 | **[`AGENTS.md`](AGENTS.md)** | **AI エージェント向け**: コード生成制約、カプセル化ルール、Git 運用規約 |
 | **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** | **設計・構造の正本**: レイヤー構造、モジュール依存関係（Mermaid）、DTO 規約、429 リトライ・プロキシ対策 |
-| **[`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md)** | **仕様の正本**: 機能データフロー（Mermaid）、シートエンティティ、Webアプリ / 外部取込 API、定期通知バッチ & トリガー、Discord 通知仕様 |
-| **[`docs/DOCUMENTATION_GUIDE.md`](docs/DOCUMENTATION_GUIDE.md)** | **文書運用**: ドキュメント役割分担、Mermaid 描き分け基準 |
+| **[`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md)** | **共通仕様の正本**: 機能データフロー（Mermaid）、用語集、エンティティ定義、Discord 通知仕様 |
+| **[`docs/API_SPEC.md`](docs/API_SPEC.md)** | **API 仕様の正本**: 外部取込 API（`upsertEventApplications`）の入出力・制約・副作用・エラー |
+| **[`docs/design/BATCH_DESIGN.md`](docs/design/BATCH_DESIGN.md)** | **バッチ詳細設計**: 定期通知バッチ・抽出条件・0 件時挙動・通知文面・カレンダー登録 |
+| **[`docs/design/API_DESIGN.md`](docs/design/API_DESIGN.md)** | **API 詳細設計**: 登録フロー（シーケンス図）・イベント照合・申込分類・検証・排他制御・採番 |
+| **[`docs/design/WEBAPP_DESIGN.md`](docs/design/WEBAPP_DESIGN.md)** | **Webアプリ詳細設計**: 画面・アーカイブ仕様、初期データ注入、個別チャンネル 3 択画面フロー、単一ファイル制約 |
+| **[`docs/DOCUMENTATION_GUIDE.md`](docs/DOCUMENTATION_GUIDE.md)** | **文書運用**: ドキュメント役割分担、記述方針、Mermaid 描き分け基準 |
 
 ---
 
@@ -31,8 +35,13 @@ Google Apps Script (GAS) を活用し、チケット申込・イベントスケ�
 ├── .agents/AGENTS.md                   # 同上（サブツール参照用・相対リンク調整版）
 ├── docs/                               # 各種設計・仕様書
 │   ├── ARCHITECTURE.md                 # アーキテクチャ & 設計方針書
-│   ├── SYSTEM_SPEC.md                  # システム & データ仕様書
-│   └── DOCUMENTATION_GUIDE.md          # ドキュメント運用ガイド
+│   ├── SYSTEM_SPEC.md                  # 共通システム & データ仕様書
+│   ├── API_SPEC.md                     # API インターフェース仕様書
+│   ├── DOCUMENTATION_GUIDE.md          # ドキュメント運用ガイド
+│   └── design/                         # 機能別詳細設計書
+│       ├── BATCH_DESIGN.md             # 定期通知バッチ詳細設計
+│       ├── API_DESIGN.md               # API・重複判定・登録フロー詳細設計
+│       └── WEBAPP_DESIGN.md            # Webアプリ画面詳細設計
 ├── config.local.example.js             # ローカル設定テンプレート
 ├── package.json                        # clasp 操作・構文検証・テスト用スクリプト
 ├── jsconfig.json                       # JS 開発用エディタ設定
@@ -59,8 +68,7 @@ Google Apps Script (GAS) を活用し、チケット申込・イベントスケ�
     └── shared/                         # 共通
         ├── Config.js                   # 設定値・プロパティ取得管理
         ├── Types.js                    # JSDoc DTO 型定義
-        ├── Utilities.js                # 日付整形・検証・採番・シート取得・エラーロガー
-        └── Maintenance.js              # 手動実行用メンテナンススクリプト
+        └── Utilities.js                # 日付整形・検証・採番・シート取得・エラーロガー
 ```
 
 ---
@@ -71,7 +79,7 @@ Google Apps Script (GAS) を活用し、チケット申込・イベントスケ�
 - **外部取込 API (`doPost` / `upsertEventApplications`)**: 監視エージェントからの JSON 一括登録（認証・重複判定・`dryRun`・`options.discordChannel` 3 択対応）。
 - **定期通知バッチ**: 申込締切（通常 / 翌日先着 / リセール）、入金締切、未登録カレンダー同期、明日の予定通知をトリガーで自動実行。
 
-API 入出力・バッチ抽出条件・Discord 通知仕様・トリガー設定の詳細は **[`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md)** を参照してください。
+API 入出力は **[`docs/API_SPEC.md`](docs/API_SPEC.md)**、データエンティティ・Discord 通知仕様は **[`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md)**、各機能の詳細設計は **[`docs/design/`](docs/design/API_DESIGN.md)**（[バッチ](docs/design/BATCH_DESIGN.md) / [API](docs/design/API_DESIGN.md) / [Webアプリ](docs/design/WEBAPP_DESIGN.md)）を参照してください。
 
 ---
 
@@ -151,4 +159,4 @@ npm run push
 
 ## ⏰ 自動化トリガー
 
-GAS エディタの「トリガー」（時間主導型）に設定する対象関数（`remindEndDate` / `remindPaymentEndDate` / `notifyTomorrowEvents` / `registerEventsToCalendar`）の推奨タイミング・抽出条件・0 件時挙動は **[`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md)**（第 4 章）を参照してください。
+GAS エディタの「トリガー」（時間主導型）に設定する対象関数（`remindEndDate` / `remindPaymentEndDate` / `notifyTomorrowEvents` / `registerEventsToCalendar`）の推奨タイミング・抽出条件・0 件時挙動は **[`docs/design/BATCH_DESIGN.md`](docs/design/BATCH_DESIGN.md)** を参照してください。

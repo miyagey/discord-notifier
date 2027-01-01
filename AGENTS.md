@@ -11,8 +11,12 @@
 | ドキュメント | 参照すべき目的・内容 |
 | :--- | :--- |
 | **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** | **【最重要】アーキテクチャ・5層ディレクトリ構造・モジュール依存関係・設計原則・外部API制約対策の正本** |
-| **[`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md)** | データエンティティ、Webアプリ / 外部取込 API、定期通知バッチ・トリガー、Discord 通知仕様の正本 |
-| **[`docs/DOCUMENTATION_GUIDE.md`](docs/DOCUMENTATION_GUIDE.md)** | ドキュメント役割分担、Mermaid 図の描き分け・構文チェック基準 |
+| **[`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md)** | 全体データフロー、用語集、データエンティティ（DTO）、共通 Discord 通知仕様の正本 |
+| **[`docs/API_SPEC.md`](docs/API_SPEC.md)** | 外部取込 API（`upsertEventApplications`）の入出力・制約・副作用・エラーの正本 |
+| **[`docs/design/BATCH_DESIGN.md`](docs/design/BATCH_DESIGN.md)** | 定期通知バッチ・抽出条件・0 件時挙動・通知文面・カレンダー登録の詳細設計 |
+| **[`docs/design/API_DESIGN.md`](docs/design/API_DESIGN.md)** | 登録フロー・イベント照合・申込分類・検証・排他制御・採番の詳細設計 |
+| **[`docs/design/WEBAPP_DESIGN.md`](docs/design/WEBAPP_DESIGN.md)** | Webアプリ画面構成・アーカイブ・初期データ注入・個別チャンネル 3 択フロー・単一ファイル構成制約の詳細設計 |
+| **[`docs/DOCUMENTATION_GUIDE.md`](docs/DOCUMENTATION_GUIDE.md)** | ドキュメント役割分担、記述方針（ドメイン用語化・入出力化）、Mermaid 図の描き分け基準 |
 | **[`README.md`](README.md)** | 開発環境セットアップ、クレデンシャル設定、`npm` / `clasp` 操作、CI/CD 運用手順 |
 
 ---
@@ -63,7 +67,8 @@
 - 単体テスト（Vitest）は `Utilities.js`、`DomainRules.js`、`EventMatching.js`、`DiscordFormatter.js`、`DiscordClient.js`、`CalendarClient.js`、`EventRegistrationService.js`、`ImportService.js`、`EventRepository.js`、`ApplicationRepository.js` に集中して作成する。
 
 ### 2.9 ドキュメント自動更新手順
-- コード変更・リファクタリングを実施した場合は、必ず対になる `docs/ARCHITECTURE.md` または `docs/SYSTEM_SPEC.md`（必要に応じて `README.md`）を同時に更新する。
+- コード変更・リファクタリングを実施した場合は、必ず対になる `docs/ARCHITECTURE.md` または `docs/SYSTEM_SPEC.md`（必要に応じて `docs/API_SPEC.md`・`docs/design/*.md`・`README.md`）を同時に更新する。
+- ドキュメント更新時は [`docs/DOCUMENTATION_GUIDE.md`](docs/DOCUMENTATION_GUIDE.md) の記述方針（設計書はドメイン用語＋末尾の対応表、API 仕様は入出力のみ、用語集統一）に従う。
 
 ### 2.10 Discord 連携の棲み分け（Webhook vs Bot REST API）
 - **全体ブロードキャスト・定期通知バッチ**: **Discord Webhook** を使用する。
