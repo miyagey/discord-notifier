@@ -43,11 +43,19 @@ function loadRepositories(masterRows, applyRows) {
     Utilities: {
       formatDate: (d, tz, fmt) => {
         const dt = d instanceof Date ? d : new Date(d);
-        const y = dt.getFullYear();
-        const m = String(dt.getMonth() + 1).padStart(2, '0');
-        const day = String(dt.getDate()).padStart(2, '0');
-        const hh = String(dt.getHours()).padStart(2, '0');
-        const mm = String(dt.getMinutes()).padStart(2, '0');
+        // GASの Utilities.formatDate は指定タイムゾーンで整形するため、モックもJSTで整形する
+        const parts = Object.fromEntries(
+          new Intl.DateTimeFormat('en-CA', {
+            timeZone: tz === 'JST' ? 'Asia/Tokyo' : tz,
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+          }).formatToParts(dt).map(part => [part.type, part.value])
+        );
+        const y = parts.year;
+        const m = parts.month;
+        const day = parts.day;
+        const hh = parts.hour;
+        const mm = parts.minute;
         return fmt
           .replace('yyyy', y)
           .replace('MM', m)
